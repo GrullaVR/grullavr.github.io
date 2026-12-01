@@ -117,6 +117,66 @@ window.GRULLA_META={required:false,org:'1531551773373202',worker:'https://wild-w
     blocks.forEach((b,i)=>{const d=parseFloat(b.style.getPropertyValue('--d'));b.style.setProperty('--e',(d<=el?0:0.03*(i-16)).toFixed(2)+'s')});ld.classList.add('done');
     setTimeout(()=>{ld.classList.add('out');setTimeout(()=>ld.remove(),1900)},420)}
   setTimeout(()=>window.loaderDone(),60000);   // never stuck behind it
+  /* ---------- On a headset: ENTER VR comes first; this loading screen then comes up inside VR, on a big screen in the dark, while the game builds ---------- */
+  const titleImg=ti.querySelector('img'),apeImg=ape.querySelector('.a64'),TIPS=['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 5 LETTERS','IT KNOWS YOU ARE HERE'];
+  const VR={s:null,p:0,shown:0,t0:0,ready:false,adopt:null,waiters:[],stop:false};
+  const flush=()=>{const w=VR.waiters;VR.waiters=[];w.forEach(r=>r())};
+  window.__LY=p=>{if(!VR.s||VR.stop)return;VR.p=Math.max(VR.p,p);return new Promise(r=>{VR.waiters.push(r);setTimeout(r,250)})};   // the game, while it builds: lets a frame of this screen through
+  window.__gameReady=adopt=>{VR.adopt=adopt;VR.ready=true};   // the game is built: once this screen has had its moment, the game takes the headset over
+  let vs=null,go=null;
+  const bigWord=(t,col,px)=>{const c=word(t,col);c.style.width=c.width*px+'px';c.style.height=7*px+'px';c.style.imageRendering='pixelated';return c};
+  const setGo=t=>{go.replaceChildren(bigWord(t,'#ffffff',Math.max(3,Math.min(7,Math.floor(innerWidth*0.7/(t.length*6)),Math.floor(innerHeight/95)))))};
+  function startScreen(){if(vs)return;vs=document.createElement('div');vs.id='vs';
+    vs.style.cssText='position:fixed;inset:0;z-index:1100;background:#07090b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5vh;font:500 14px Inter,system-ui,sans-serif';
+    const t=titleImg.cloneNode();t.style.cssText='width:min(70vw,560px,52vh);height:auto;image-rendering:pixelated';
+    const a=apeImg.cloneNode();a.style.cssText='width:min(30vh,300px);height:auto;image-rendering:pixelated';
+    go=document.createElement('button');go.style.cssText='border:0;border-radius:18px;background:#ff7a1a;padding:min(22px,3vh) 40px;cursor:pointer;box-shadow:0 8px 28px rgba(255,122,26,.35)';setGo('ENTER VR');go.setAttribute('aria-label','Enter VR');
+    const flat=document.createElement('button');flat.style.cssText='border:0;background:none;cursor:pointer;padding:8px';flat.appendChild(bigWord('OR PLAY ON THIS SCREEN','#7f9c8c',2));flat.setAttribute('aria-label','Play on this screen');
+    const pv=document.createElement('a');pv.href='https://grullavr.github.io/privacy.html';pv.target='_blank';pv.rel='noopener';pv.textContent='Privacy';pv.style.cssText='position:absolute;left:12px;bottom:10px;color:rgba(255,255,255,.55);text-decoration:none';
+    vs.append(t,a,go,flat,pv);document.body.appendChild(vs);
+    go.onclick=goVR;flat.onclick=()=>{vs.remove();vs=null}}
+  async function goVR(){if(VR.s||go.disabled)return;go.disabled=true;
+    try{window.__ac=window.__ac||new (window.AudioContext||window.webkitAudioContext)();window.__ac.resume?.()}catch(e){}   // sound needs this press to start
+    let s=null;try{s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']})}catch(e){}
+    go.disabled=false;if(!s){setGo('VR IS BLOCKED HERE');return}
+    vrLoad(s)}
+  async function vrLoad(s){VR.s=s;VR.stop=false;VR.t0=performance.now();VR.shown=0;let fin=0,place=null,last=performance.now();
+    s.addEventListener('end',()=>{VR.s=null;VR.stop=true;flush();if(vs){vs.remove();vs=null}});   // out of VR: the page shows the game
+    const cv=document.createElement('canvas'),opt={xrCompatible:true,antialias:false,alpha:false,depth:false},gl=cv.getContext('webgl2',opt)||cv.getContext('webgl',opt);
+    try{s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl)})}catch(e){}
+    let ref=null;for(const k of ['local','viewer'])if(!ref)try{ref=await s.requestReferenceSpace(k)}catch(e){}
+    const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o},pg=gl.createProgram();
+    gl.attachShader(pg,sh(gl.VERTEX_SHADER,'attribute vec2 p;uniform mat4 P,W,M;varying vec2 uv;void main(){uv=vec2(p.x*0.5+0.5,0.5-p.y*0.5);gl_Position=P*W*M*vec4(p,0.0,1.0);}'));
+    gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,'precision mediump float;uniform sampler2D T;uniform float A;varying vec2 uv;void main(){gl_FragColor=vec4(mix(vec3(0.027,0.035,0.043),texture2D(T,uv).rgb,A),1.0);}'));
+    gl.linkProgram(pg);gl.useProgram(pg);const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+    const ap=gl.getAttribLocation(pg,'p');gl.enableVertexAttribArray(ap);gl.vertexAttribPointer(ap,2,gl.FLOAT,false,0,0);const U=k=>gl.getUniformLocation(pg,k),uP=U('P'),uW=U('W'),uM=U('M'),uA=U('A');
+    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+    const pc=document.createElement('canvas');pc.width=1024;pc.height=640;const g=pc.getContext('2d');   // the screen's picture, drawn fresh every frame
+    const cols=['#ff5a2a','#ffb347','#b0101a','#7dffb0','#ff2a2a'],em=Array.from({length:60},(_,i)=>({x:Math.random()*1024,y:Math.random()*640,s:Math.random()<.25?8:4,v:18+Math.random()*46,c:cols[i%5],o:.35+Math.random()*.6,w:(Math.random()-.5)*24,ph:Math.random()*6}));
+    const DR=[[2,4,2.6,.3],[8,6,3.1,1.4],[13,3,2.2,2.2],[20,7,3.4,.8],[26,2,2.4,1.9],[31,5,2.9,2.7]];
+    const txt=(t,cx,y,px,col)=>{t=t.toUpperCase();const w=(t.length*6-1)*px;let x=Math.round(cx-w/2);g.fillStyle=col;for(const ch of t){const gl2=FONT[ch];if(gl2)gl2.forEach((row,r)=>{for(let k=0;k<5;k++)if((row>>(4-k))&1)g.fillRect(x+k*px,y+r*px,px,px)});x+=6*px}};
+    function draw(t,dt,prog){g.imageSmoothingEnabled=false;g.fillStyle='#07090b';g.fillRect(0,0,1024,640);
+      for(const e of em){e.y-=e.v*dt;if(e.y<-10){e.y=650;e.x=Math.random()*1024}g.globalAlpha=e.o*(0.55+0.45*Math.sin(t*2+e.ph));g.fillStyle=e.c;g.fillRect(Math.round(e.x+Math.sin(t*0.7+e.ph)*e.w),Math.round(e.y),e.s,e.s)}g.globalAlpha=1;   // embers drifting up
+      const tw=444,th=Math.round(tw*(titleImg.naturalHeight||15)/(titleImg.naturalWidth||37)),tx0=290,ty0=34,k=tw/(titleImg.naturalWidth||37);
+      for(const [x,n,T,d] of DR){const f=((t+d)%T)/T,len=Math.round(Math.min(1,f*1.6)*n*k),yb=ty0+th-Math.round(3*k);g.fillStyle='#8a0b12';g.fillRect(tx0+x*k,yb,k,len);if(f>0.62){g.fillStyle='#c0141c';g.fillRect(tx0+x*k,yb+len+Math.round((f-0.62)*260),k,k)}}   // blood dripping off the title
+      if(titleImg.complete)g.drawImage(titleImg,tx0,ty0,tw,th);
+      if(apeImg.complete){const b=Math.round(Math.sin(t*2.2)*6);g.drawImage(apeImg,384,200+b,256,256)}   // the gorilla, breathing
+      const n=20,bw=18,gap=4,bx=512-(n*(bw+gap)-gap)/2,fill=Math.round(prog*n);for(let i=0;i<n;i++){g.fillStyle=i<fill?'#8dffb0':'#1d3427';g.fillRect(bx+i*(bw+gap),478,bw,bw)}   // the bar
+      txt('LOADING'+'...'.slice(0,1+Math.floor(t*2.5)%3),512,516,4,'#8dffb0');const ti2=Math.floor(t/3)%TIPS.length;txt(TIPS[ti2],512,566,3,ti2===3?'#b0101a':'#4fa36c')}
+    const onFrame=(time,frame)=>{if(VR.stop)return;s.requestAnimationFrame(onFrame);const now=performance.now(),dt=Math.min(0.05,(now-last)/1000);last=now;const el=(now-VR.t0)/1000;
+      const pose=ref&&frame.getViewerPose(ref),L=s.renderState.baseLayer;if(!pose||!L){flush();return}
+      if(!place){const p=pose.transform.position,q=pose.transform.orientation,fx=-2*(q.x*q.z+q.w*q.y),fz=-(1-2*(q.x*q.x+q.y*q.y)),fl=Math.hypot(fx,fz)||1,nx=fx/fl,nz=fz/fl,th=Math.atan2(-nx,-nz),c=Math.cos(th),sn=Math.sin(th),sx=1.2,sy=0.75;   // the screen: 2.2 m ahead, at eye height, facing you
+        place=new Float32Array([c*sx,0,-sn*sx,0, 0,sy,0,0, sn,0,c,0, p.x+nx*2.2,p.y,p.z+nz*2.2,1])}
+      const target=VR.ready?1:Math.max(VR.p,0.85*(1-Math.exp(-el/6)));VR.shown+=(target-VR.shown)*Math.min(1,dt*(VR.ready?7:3));   // the bar: what the game reports, or a slow crawl, never past 85% until it's done
+      let A=1;if(VR.ready&&el>2.5){if(VR.shown>0.985)fin+=dt;A=Math.max(0,1-Math.max(0,fin-0.35)/0.5)}   // ready: fill the bar, then fade out
+      draw(el,dt,VR.shown);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pc);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,L.framebuffer);gl.clearColor(0.027,0.035,0.043,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(pg);gl.uniformMatrix4fv(uM,false,place);gl.uniform1f(uA,A);
+      for(const v of pose.views){const vp=L.getViewport(v);gl.viewport(vp.x,vp.y,vp.width,vp.height);gl.uniformMatrix4fv(uP,false,v.projectionMatrix);gl.uniformMatrix4fv(uW,false,v.transform.inverse.matrix);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+      flush();
+      if(A<=0&&VR.adopt){VR.stop=true;const ad=VR.adopt;setTimeout(async()=>{await ad(s);gl.getExtension('WEBGL_lose_context')?.loseContext()},0)}};   // faded out: the game takes the headset
+    s.requestAnimationFrame(onFrame)}
+  if(navigator.xr){if(/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent))startScreen();   // a headset's browser: ENTER VR first
+    navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(ok)startScreen();else if(vs){vs.remove();vs=null}},()=>{if(vs){vs.remove();vs=null}})}
 })();
 </script>
 <script>
@@ -300,25 +360,28 @@ const crackTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.heigh
   const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;return t})();
 
 /* ---------- The lobby: 60 x 60 m ---------- */
+const OUTZ=-1500;   // the outdoor lobby and the difficulty chart sit this far north of the lab (and the hotel as far east), so no area can be seen from another
 const LAB_AREA=area('lab',0,100),LAB_CP=cpAt('Lab',V(0,0.02,111),0,V(-12,0,84),V(12,3.8,116));   // you start in the lab
-const LOBBY=area('lobby',0,28);
-cpAt('Start',V(0,0.12,30),0,V(-3,0,27),V(3,1.6,33));
-addBox(0,-0.5,28,60,1,60,C.ground);
-for(const [x,z,sx,sz] of [[-17.5,-1.7,25,0.6],[17.5,-1.7,25,0.6],[0,57.7,60,0.6],[-29.7,28,0.6,60],[29.7,28,0.6,60]])blk(x,z,sx,1.6,sz,C.white);   // boundary walls; the gap north is where the chart leaves
-blk(0,30,6,0.12,6,C.white);                                   // start pad
-txt3d(LOBBY.txt,'DIFFICULTY CHART',V(10.6,1.6,-1.7),V(0,0,1),0.7,0xffffff,0x1d2a36);   // standing on the wall beside the way out
+const LOBBY=area('lobby',0,28+OUTZ);
+cpAt('Start',V(0,0.12,30+OUTZ),0,V(-3,0,27+OUTZ),V(3,1.6,33+OUTZ));
+addBox(0,-0.5,28+OUTZ,60,1,60,C.ground);
+for(const [x,z,sx,sz] of [[-17.5,-1.7,25,0.6],[17.5,-1.7,25,0.6],[0,57.7,60,0.6],[-29.7,28,0.6,60],[29.7,28,0.6,60]])blk(x,z+OUTZ,sx,1.6,sz,C.white);   // boundary walls; the gap north is where the chart leaves
+blk(0,30+OUTZ,6,0.12,6,C.white);                                   // start pad
+txt3d(LOBBY.txt,'DIFFICULTY CHART',V(10.6,1.6,-1.7+OUTZ),V(0,0,1),0.7,0xffffff,0x1d2a36);   // standing on the wall beside the way out
 const PC={x:1.2,z:115.47,top:0.54,f:[0,1],r:[-1,0]};          // the computer: in the lab, against the south wall beside the mirror. f: the way you face it, r: your right
 const pcW=(u,v)=>[PC.x+PC.f[0]*u+PC.r[0]*v,PC.z+PC.f[1]*u+PC.r[1]*v],pcL=(x,z)=>{const dx=x-PC.x,dz=z-PC.z;return [dx*PC.f[0]+dz*PC.f[1],dx*PC.r[0]+dz*PC.r[1]]},PC_RY=Math.atan2(-PC.f[1],PC.f[0]);   // its own frame: u away from you, v to your right
 
 /* ---------- The difficulty chart: twenty levels out from the north edge of the map, over the drop, sometimes up; something new as you go ---------- */
 const LAYOUT=[],note=(tag,o,x={})=>{LAYOUT.push(Object.assign({tag,o},x));return o};   // what each level is made of
-const LVC=[0x4cc95a,0x8fd14f,0xf2c21b,0xf5a623,0xff8a2a,0xff6a3c,0xf04848,0xe0407f,0xa855f7,0x7c3aed,0x3b82f6,0x2563eb,0x0ea5e9,0x06b6d4,0x14b8a6,0x64748b,0x475569,0x334155,0x1e293b,0x0f172a];
-const LVN=['EASY','EASY','MEDIUM','MEDIUM','HARD','HARD','INSANE','INSANE','IMPOSSIBLE','IMPOSSIBLE','EXTREME','EXTREME','TERRIFYING','TERRIFYING','CATASTROPHIC','CATASTROPHIC','HORRIFIC','HORRIFIC','UNREAL','UNREAL'];
+const NLV=30;   // levels in the chart (then the top)
+const LVC=[0x4cc95a,0x8fd14f,0xf2c21b,0xf5a623,0xff8a2a,0xff6a3c,0xf04848,0xe0407f,0xa855f7,0x7c3aed,0x3b82f6,0x2563eb,0x0ea5e9,0x06b6d4,0x14b8a6,0x64748b,0x475569,0x334155,0x1e293b,0x0f172a,0x7f1d1d,0x991b1b,0x9f1239,0x881337,0x581c87,0x3b0764,0x1e1b4b,0x111827,0x450a0a,0x000000];
+const LVN=['EASY','EASY','MEDIUM','MEDIUM','HARD','HARD','INSANE','INSANE','IMPOSSIBLE','IMPOSSIBLE','EXTREME','EXTREME','TERRIFYING','TERRIFYING','CATASTROPHIC','CATASTROPHIC','HORRIFIC','HORRIFIC','UNREAL','UNREAL','NIGHTMARE','NIGHTMARE','DEMONIC','DEMONIC','APOCALYPTIC','APOCALYPTIC','OBLIVION','OBLIVION','GRULLA','GRULLA'];
 // s stone | sp pebbles | su sky stairs | sz zig-zag | pl sky pillars | drop leap of faith | p pole | pn needle pole | pc cap ladder | pp pole chain
 // sh shaft | sht tall shaft | shg gappy shaft | chim chimney | w, w2 short wall runs | wl long wall | wc3-wc5 wall-run chains | wrap, dwrap: swing round the end of a wall (or two)
 // new: beam a thin beam | mbeam a super long thin beam sliding side to side | mv a sliding platform | lift | ms a stone sliding side to side | crumble cracked blocks that fall away
 //      wl2 two long walls back to back | cwc a wall run on cracked walls that fall away | wc6 six short walls
 //      timer: press a button, outline blocks go solid for a while | tw the same for a wall run | tsh the same for a shaft
+// levels 21-30: prun a pole run (thin poles in a line, no floor: swing from one to the next) | ptop a staircase of pole tops | wb wall bounce (short walls on alternating sides, each higher) | mpr moving poles sliding side to side
 const PLAN=[['s','s','s','p','s','s','s','w','s','s','p'],
   ['s','s','w','s','ms','s','p','s','beam','s','w2','s','p'],
   ['s','beam','s','timer','s','p','s','wl','s','w2','s','mv','s'],
@@ -338,14 +401,30 @@ const PLAN=[['s','s','s','p','s','s','s','w','s','s','p'],
   ['sz','sz','wc5','timer','pn','shg','ms','lift','s','cwc','s','wl2','s','tsh','s','ms','ms','s'],
   ['sp','crumble','dwrap','mv','sht','wc5','tsh','ms','s','mbeam','s','wl2','s','timer','s','cwc','s'],
   ['su','su','s','pp','chim','tw','dwrap','ms','crumble','s','wc6','s','mbeam','s','tsh','s','wl2','s','timer','s'],
-  ['sp','sp','wc5','timer','pc','shg','beam','tsh','dwrap','ms','tw','sp','wc6','s','mbeam','s','cwc','s','wl2','s','timer','s']];
+  ['sp','sp','wc5','timer','pc','shg','beam','tsh','dwrap','ms','tw','sp','wc6','s','mbeam','s','cwc','s','wl2','s','timer','s'],
+  ['s','prun','s','wb','s','ptop','s','mbeam','s','wc6','s','timer','s','crumble','s','prun','s','tsh','s'],
+  ['sp','sp','wb','s','mpr','s','ptop','dwrap','s','cwc','s','prun','s','wl2','s','timer','s','tw','s'],
+  ['su','su','prun','s','wb','pn','s','mpr','s','crumble','s','wc6','s','ptop','s','mbeam','s','tsh','s'],
+  ['drop','prun','s','wb','s','mpr','s','pc','s','cwc','s','ptop','s','timer','s','wl2','s','ms','ms','s'],
+  ['sz','sz','wb','wb','s','mpr','prun','s','tw','s','ptop','s','crumble','s','mbeam','s','wc6','s','tsh','s'],
+  ['sp','sp','ptop','prun','s','wb','s','mpr','s','dwrap','s','cwc','s','timer','s','pn','s','wl2','s','mbeam','s'],
+  ['su','pl','prun','mpr','s','wb','wb','s','ptop','s','tw','s','crumble','s','wc6','s','tsh','s','cwc','s'],
+  ['drop','sp','mpr','prun','s','wb','ptop','s','pp','s','timer','s','mbeam','s','wl2','s','crumble','s','tw','s'],
+  ['sz','sz','prun','wb','mpr','s','ptop','prun','s','cwc','s','tsh','s','dwrap','s','wc6','s','timer','s','mbeam','s'],
+  ['sp','sp','prun','wb','mpr','ptop','prun','s','wb','s','tw','s','cwc','s','mbeam','s','crumble','s','tsh','s','mpr','s','timer','s']];
 const LEVELS=[],DEATH=[],SKY=[],AREAS=[],DCAND=[],lerp=(a,b,t)=>a+(b-a)*t;let TOP=null;
-function P(L){const a=Math.min(L,9)/9,b=Math.max(0,L-10)/9,t=L/19,two=(x,y,z)=>L<10?lerp(x,y,a):lerp(y,z,b);   // levels 1-10 go from x to y, levels 11-20 from y on to z
+function P0(L){const a=Math.min(L,9)/9,b=Math.max(0,L-10)/9,t=L/19,two=(x,y,z)=>L<10?lerp(x,y,a):lerp(y,z,b);   // levels 1-10 go from x to y, levels 11-20 from y on to z
   return {s:2.2*Math.pow(0.25/2.2,t),g:two(0.9,2.8,2.7),dh:two(0.4,0.55,0.6),lat:two(0.3,0.5,0.55),pw:two(0.8,0.38,0.26),climb:two(2.5,4.0,4.4),gp:two(0.5,1.3,1.5),gx:two(0.5,1.5,1.7),
     jg:two(0.8,1.3,1.5),W:two(1.5,3.3,3.6),Hs:two(3,4.2,4.6),Ht:lerp(5,7,t),gs:two(0.6,1.3,1.5),ph:two(1.5,1.1,1.0),gh:two(0.7,1.25,1.4),Lw:two(2.6,1.6,1.4),Lw1:two(3.6,2.2,2.0),Lwl:two(5,7,7.5),
     D:two(1.6,3.0,3.2),gw:two(0.8,2.0,2.3),wc:lerp(2.0,1.3,t),wcg:lerp(0.9,1.7,t),wcD:lerp(2.0,3.0,t),wg:two(0.8,1.3,1.5),we:two(0.25,0.35,0.45),wb:two(0.5,0.8,0.9),
-    ex:lerp(2.2,0.7,t),cap:L<4?0:L<10?1.0:1.1,beamW:lerp(0.45,0.15,t),beamL:lerp(4,10,t),mbL:lerp(6,14,t),mbW:lerp(0.4,0.15,t),mbA:lerp(1.0,2.0,t),mbT:lerp(5,3.5,t),mvS:lerp(1.8,0.6,t),mvA:lerp(2.5,4.5,t),mvT:lerp(5,3.4,t),liftH:lerp(2.5,6,t),
-    tn:Math.round(lerp(4,8,t)),tPer:lerp(2.67,1.11,t),twn:Math.round(lerp(3,6,t)),twPer:lerp(3.07,1.55,t),tsPer:lerp(2.67,1.16,t),msA:lerp(1.2,2.6,t),msT:lerp(4,2.4,t),cn:Math.round(lerp(3,6,t)),crT:lerp(0.8,0.4,t),cwn:Math.round(lerp(3,5,t)),cwT:lerp(1.2,0.7,t),rise:lerp(0.7,1.0,t),zig:lerp(0.8,1.2,t),drop:lerp(2.0,3.5,t)}}
+    ex:lerp(2.2,0.7,t),cap:L<4?0:L<10?1.0:1.1,beamW:lerp(0.45,0.15,t),beamL:lerp(4,10,t),mbL:lerp(6,14,t),mbW:lerp(0.4,0.2,t),mbA:lerp(1.0,1.6,t),mbT:lerp(5,6,t),mvS:lerp(1.8,0.6,t),mvA:lerp(2.5,4.5,t),mvT:lerp(5,3.4,t),liftH:lerp(2.5,6,t),
+    tn:Math.round(lerp(4,8,t)),tPer:lerp(2.67,1.11,t),twn:Math.round(lerp(3,6,t)),twPer:lerp(3.07,1.55,t),tsPer:lerp(2.67,1.16,t),msA:lerp(1.2,2.6,t),msT:lerp(4,2.4,t),cn:Math.round(lerp(3,6,t)),crT:lerp(0.8,0.4,t),cwn:Math.round(lerp(3,5,t)),cwT:lerp(1.2,0.7,t),rise:lerp(0.7,1.0,t),zig:lerp(0.8,1.2,t),drop:lerp(2.0,3.5,t),k:1}}   // (the long sliding beam goes slower than it did: at speed it threw you off)
+function P(L){const b=P0(Math.min(L,19));if(L<=19)return b;   // levels 21-30: everything shrinks from level 20's size to half of it, the gaps grow a little, and the clocks run faster
+  const f=(L-19)/(NLV-20),k=lerp(1,0.5,f),r=lerp(1,0.8,f);
+  return Object.assign(b,{k,s:b.s*k,pw:b.pw*k,ex:b.ex*k,cap:b.cap*k,beamW:b.beamW*k,mbW:b.mbW*k,mvS:b.mvS*k,Lw:b.Lw*k,Lw1:b.Lw1*k,Lwl:b.Lwl*k,wc:b.wc*k,g:b.g*lerp(1,1.1,f),
+    tPer:b.tPer*r,twPer:b.twPer*r,tsPer:b.tsPer*r,crT:b.crT*lerp(1,0.75,f),cwT:b.cwT*lerp(1,0.75,f),tn:b.tn+Math.round(2*f),twn:b.twn+Math.round(2*f),cn:b.cn+Math.round(2*f),cwn:b.cwn+Math.round(2*f),
+    prn:Math.round(lerp(4,7,f)),prg:lerp(1.6,2.1,f),prz:lerp(0.35,0.6,f),ptn:Math.round(lerp(4,7,f)),ptr:lerp(0.45,0.7,f),wbn:Math.round(lerp(3,6,f)),wbr:lerp(0.9,1.3,f),wbL:lerp(1.2,0.8,f),wbg:lerp(1.2,1.6,f),wbD:lerp(2.6,3.0,f),
+    mpn:Math.round(lerp(3,5,f)),mpA:lerp(1.0,1.6,f),mpT:lerp(5,4,f),mpg:lerp(1.6,2.0,f)})}
 function death(F,u,v,top,su,sv){const p=at(F,u,v,top-3.1),ax=Math.abs(F.f.x)>0.5;DCAND.push({x:p.x,y:p.y,z:p.z,sx:(ax?su:sv)+2,sz:(ax?sv:su)+2})}   // a red block under every platform...
 function zone(F,u0,u1,v0,v1,y0,y1){const a=at(F,u0,v0,0),b=at(F,u1,v1,0);AREAS.push({min:V(Math.min(a.x,b.x),y0,Math.min(a.z,b.z)),max:V(Math.max(a.x,b.x),y1,Math.max(a.z,b.z))})}   // ...never inside the space you climb, jump or run through
 const plat=(F,u,v,top,su,sv,col)=>{const b=slab(F,u,v,top,su,sv,0.5,col);death(F,u,v,top,su,sv);return b};
@@ -354,9 +433,9 @@ function wallRun(F,u,y,n,Lw,D,gw,vo,col){let side=1;const list=[],u0=u;   // str
     const a=at(F,u-0.3,v-0.4,0),b=at(F,u+Lw+0.3,v+0.4,0);reset(V(Math.min(a.x,b.x),y+4.05,Math.min(a.z,b.z)),V(Math.max(a.x,b.x),y+40,Math.max(a.z,b.z)));u+=Lw}   // no standing on top
   death(F,(u0+u)/2,vo,y,u-u0,D+0.8);return {u:u+gw,list}}
 const SPECIAL=[],TIMERS=[];
-function mover(F,u,v,top,su,sv,col,axis,A,T){const c=at(F,u,v,top-0.25),ax=Math.abs(F.f.x)>0.5,ex=(ax?su:sv)/2,ez=(ax?sv:su)/2;   // a platform that moves along axis by A and back every T seconds
-  const b={c:c.clone(),e:V(ex,0.25,ez),ex,ez,cs:1,sn:0,min:c.clone().sub(V(ex,0.25,ez)),max:c.clone().add(V(ex,0.25,ez)),base:c.clone(),ax:axis.clone(),A,T,ph:rnd()*T,dp:V(),mover:true};
-  b.mesh=new THREE.Mesh(merged([[0,0,0,ex*2,0.5,ez*2,col,0]]),MOVER_MAT);b.mesh.castShadow=b.mesh.receiveShadow=true;b.mesh.position.copy(c);scene.add(b.mesh);MOVERS.push(b);return b}
+function mover(F,u,v,top,su,sv,col,axis,A,T,sy=0.5){const c=at(F,u,v,top-sy/2),ax=Math.abs(F.f.x)>0.5,ex=(ax?su:sv)/2,ez=(ax?sv:su)/2;   // a platform that moves along axis by A and back every T seconds
+  const b={c:c.clone(),e:V(ex,sy/2,ez),ex,ez,cs:1,sn:0,min:c.clone().sub(V(ex,sy/2,ez)),max:c.clone().add(V(ex,sy/2,ez)),base:c.clone(),ax:axis.clone(),A,T,ph:rnd()*T,dp:V(),mover:true};
+  b.mesh=new THREE.Mesh(merged([[0,0,0,ex*2,sy,ez*2,col,0]]),MOVER_MAT);b.mesh.castShadow=b.mesh.receiveShadow=true;b.mesh.position.copy(c);scene.add(b.mesh);MOVERS.push(b);return b}
 function specBox(F,u,v,top,su,sv,col,kind,sy=0.5){   // crumbling blocks: stones, or (sy tall) walls whose top is at "top"
   const c=at(F,u,v,top-sy/2),ax=Math.abs(F.f.x)>0.5,sx=ax?su:sv,sz=ax?sv:su;
   const b=addCol({min:V(c.x-sx/2,c.y-sy/2,c.z-sz/2),max:V(c.x+sx/2,c.y+sy/2,c.z+sz/2)});b.kind=kind;b.cr=-1;b.home=c.clone();let tx=crackTex;
@@ -375,29 +454,34 @@ function button(F,u,v,y){const p=at(F,u,v,y);blk(p.x,p.z,0.12,0.45,0.12,C.white,
   mesh.position.set(p.x,y+0.51,p.z);const cv=document.createElement('canvas');cv.width=256;cv.height=128;const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
   scene.add(mesh);
   return {box,mesh,cv,tex,bc:V(p.x,y+0.57,p.z),bmin:V(p.x-0.22,y+0.38,p.z-0.22),bmax:V(p.x+0.22,y+0.68,p.z+0.22)}}
+const STARTB=[];function startBtn(F,u,v,y){const p=at(F,u,v,y),face=F.r.clone().negate();blk(p.x,p.z,0.12,0.45,0.12,C.white,y);   // press it: back to the start of the chart
+  addCol({min:V(p.x-0.15,y+0.45,p.z-0.15),max:V(p.x+0.15,y+0.57,p.z+0.15)});const mesh=glowBlock(new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.3),outlined(new THREE.MeshLambertMaterial({color:0x4aa3ff,emissive:0x1a4a7a}))),0x4aa3ff);
+  mesh.position.set(p.x,y+0.51,p.z);scene.add(mesh);txt3d(AREA.txt,'START',V(p.x,y+0.72,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);txt3d(AREA.txt,'BACK TO',V(p.x,y+0.9,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);
+  STARTB.push({bc:V(p.x,y+0.57,p.z),bmin:V(p.x-0.22,y+0.38,p.z-0.22),bmax:V(p.x+0.22,y+0.68,p.z+0.22),in:false})}
 function drawTimer(t){}   // (the button's colour says it all now)
 useArea(LOBBY);
-(()=>{const N=[0,-1],E=[1,0],W=[-1,0];let F=frame(0,4,0,-1),y=0.3,from=V(0,0,1);   // starts in the lobby by the gap in the north wall
-  for(let L=0;L<21;L++){const o=at(F,0,0,y),yaw=Math.atan2(-F.f.x,-F.f.z);
+(()=>{const N=[0,-1],E=[1,0],W=[-1,0];let F=frame(0,4+OUTZ,0,-1),y=0.3,from=V(0,0,1);   // starts in the lobby by the gap in the north wall
+  for(let L=0;L<=NLV;L++){const o=at(F,0,0,y),yaw=Math.atan2(-F.f.x,-F.f.z);
     zone(F,-1.8,1.8,-1.8,1.8,y-1.1,y+4.2);
-    if(L===20){fbox(F,0,0,y-0.25,6,6,0.5,LVC[19]);fbox(F,0,0,y-0.22,4.2,4.2,0.5,C.white,Math.PI/4);death(F,0,0,y,6,6);zone(F,-3,3,-3,3,y-1.1,y+5);   // the top
-      TOP=cpAt('TOP',o,yaw,V(o.x-3,y-0.5,o.z-3),V(o.x+3,y+1.6,o.z+3),{lvl:21});
-      const fp=at(F,1.6,-1.6,y);blk(fp.x,fp.z,0.14,4.2,0.14,C.white,y);addBox(fp.x+0.85,y+3.6,fp.z,1.6,1.0,0.06,LVC[19]);
-      {const tp=o.clone().addScaledVector(from,-2.75).setY(y);txt3d(AREA.txt,'DIFFICULTY CHART',tp,from,0.42,0xffffff,LVC[19]);txt3d(AREA.txt,'YOU BEAT THE',tp.clone().setY(y+0.56),from,0.42,0xffffff,LVC[19])}floorPad(at(F,-1.4,1.4,y),C.white,()=>goTo(checkpoints[0]));break}
+    if(L===NLV){fbox(F,0,0,y-0.25,6,6,0.5,LVC[NLV-1]);fbox(F,0,0,y-0.22,4.2,4.2,0.5,C.white,Math.PI/4);death(F,0,0,y,6,6);zone(F,-3,3,-3,3,y-1.1,y+5);   // the top
+      TOP=cpAt('TOP',o,yaw,V(o.x-3,y-0.5,o.z-3),V(o.x+3,y+1.6,o.z+3),{lvl:NLV+1});
+      const fp=at(F,1.6,-1.6,y);blk(fp.x,fp.z,0.14,4.2,0.14,C.white,y);addBox(fp.x+0.85,y+3.6,fp.z,1.6,1.0,0.06,LVC[NLV-1]);
+      {const tp=o.clone().addScaledVector(from,-2.75).setY(y);txt3d(AREA.txt,'DIFFICULTY CHART',tp,from,0.42,0xffffff,LVC[NLV-1]);txt3d(AREA.txt,'YOU BEAT THE',tp.clone().setY(y+0.56),from,0.42,0xffffff,LVC[NLV-1])}floorPad(at(F,-1.4,1.4,y),C.white,()=>goTo(checkpoints[0]));break}
     const col=LVC[L],q=P(L),X={lvl:L+1};
     fbox(F,0,0,y-0.25,3.6,3.6,0.5,col);fbox(F,0,0,y-0.22,2.5,2.5,0.5,C.white,Math.PI/4);if(L)death(F,0,0,y,3.6,3.6);   // checkpoint: a square with a white diamond set in it
     for(const s of [-1,1]){fbox(F,s*1.7,0,y+3.4,0.16,3.56,0.16,C.white);fbox(F,0,s*1.7,y+3.4,3.56,0.16,0.16,C.white)}   // and a white halo over it
     LEVELS.push(cpAt('LEVEL '+(L+1),o,yaw,V(o.x-1.8,y-0.5,o.z-1.8),V(o.x+1.8,y+1.6,o.z+1.8),{lvl:L+1}));
+    if(L)startBtn(F,-0.9,1.45,y);   // a blue button by the edge: back to the start of the chart
     {const bp=o.clone().addScaledVector(from,1.7).setY(y+3.48);txt3d(AREA.txt,LVN[L],bp,from,0.3,col,0xffffff);txt3d(AREA.txt,'LEVEL '+(L+1),bp.clone().setY(y+3.88),from,0.5,0xffffff,col)}   // 3D letters standing on the halo
     for(const s of [-1,1]){const c=at(F,4+rnd()*6,s*(9+rnd()*6),y-5-rnd()*5),w=5+rnd()*5;SKY.push([c.x,c.y,c.z,w,1.6,w*0.7,0xffffff],[c.x+w*0.25,c.y+1,c.z,w*0.5,1.4,w*0.4,0xffffff])}   // clouds drifting by
     let u=1.8,side=1,vo=0,last=0,nS=0;                              // u: how far along; vo: how far the way has stepped sideways
     for(const e of PLAN[L]){const uS=u,Z={v0:vo,v1:vo,y0:y,y1:y},grow=(v,h)=>{Z.v0=Math.min(Z.v0,v);Z.v1=Math.max(Z.v1,v);Z.y0=Math.min(Z.y0,h);Z.y1=Math.max(Z.y1,h)};
       if(['s','sp','su','sz','pl','drop'].includes(e)){                                                        // stones: plain, pebbles, stairs, zig-zags, pillars, a leap down
-        const sz=e==='sp'?Math.max(0.2,q.s*0.85):e==='pl'?Math.max(q.s,0.3):e==='su'?Math.max(q.s*1.1,0.3):q.s,gap=e==='su'?q.g*0.7:e==='sz'?q.g*0.75:e==='drop'?q.g*0.8:q.g;
+        const sz=e==='sp'?Math.max(0.2*q.k,q.s*0.85):e==='pl'?Math.max(q.s,0.3*q.k):e==='su'?Math.max(q.s*1.1,0.3*q.k):q.s,gap=e==='su'?q.g*0.7:e==='sz'?q.g*0.75:e==='drop'?q.g*0.8:q.g;
         u+=gap;side=-side;const top=e==='su'?y+q.rise:e==='drop'?y-q.drop:y+((nS++%2)?0:q.dh),v=vo+side*(e==='sz'?q.zig:q.lat);
         const b=plat(F,u+sz/2,v,top,sz,sz,col);if(e==='pl'){fbox(F,u+sz/2,v,top-2.75,0.28,0.28,4.5,col);grow(v,top-5)}   // a pillar under it you can grab if you come up short
         grow(v-sz/2,top-0.5);grow(v+sz/2,top);note('el',{type:'stone',b},X);u+=sz;y=top;last=e==='sz'?0:side}
-      else if(e==='p'||e==='pn'||e==='pc'){const pw=e==='pn'?Math.max(0.2,q.pw*0.7):q.pw,nc=e==='pc'?(L<14?2:3):e==='pn'?0:(q.cap?1:0),climb=e==='pc'?(nc+1)*2.1:q.climb;   // a pole; needle-thin; or with a ladder of caps
+      else if(e==='p'||e==='pn'||e==='pc'){const pw=e==='pn'?Math.max(0.2*q.k,q.pw*0.7):q.pw,nc=e==='pc'?(L<14?2:3):e==='pn'?0:(q.cap?1:0),climb=e==='pc'?(nc+1)*2.1:q.climb;   // a pole; needle-thin; or with a ladder of caps
         const pu=u+q.gp+pw/2,t=y+climb,pole=fbox(F,pu,vo,(y-1.5+t+0.45)/2,pw,pw,t+1.95-y,col),caps=[];death(F,pu,vo,y,pw,pw);
         for(let c=0;c<nc;c++)caps.push(fbox(F,pu,vo,e==='pc'?y+2.1*(c+1)-0.3:y+climb*0.45,pw+q.cap,pw+q.cap,0.22,col));
         const off=pw/2+q.gx+q.ex/2,exits=[-1,1].map(sd=>plat(F,pu,vo+sd*off,t,q.ex,q.ex,col));                         // ways on, both sides of the pole: push off its side
@@ -411,7 +495,7 @@ useArea(LOBBY);
           if(e!=='shg')sides[sd].push(fbox(F,lu,v,ly+H/2+0.15,2.4,0.5,H+0.8,col));
           else{let b=ly+0.1+(sd?(q.ph+q.gh)/2:0);while(b<ly+H+0.4){const t=Math.min(b+q.ph,ly+H+0.55);sides[sd].push(fbox(F,lu,v,(b+t)/2,2.4,0.5,t-b,col));b=t+q.gh}}}   // gaps in the walls: fewer places to bounce
         grow(vo-hw-0.5,ly-0.75);grow(vo+hw+0.5,ly+H+0.55);y=ly+H;u=lu+1.7;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);u+=q.ex;last=0;note('el',{type:'shaft',ledge:led,sides,exit:ex,narrow:W<1.3},X)}
-      else if(e==='wrap'||e==='dwrap'){for(const ws of e==='dwrap'?[1,-1]:[1]){u+=q.wg;const wv=vo+ws*(q.we-1.15),wall=fbox(F,u+0.15,wv,y+0.5,0.3,2.3,6,col),sz=Math.max(q.s*1.6,0.45),sv=vo+ws*(q.we+0.15),su=u+0.3+q.wb+sz/2;   // a wall across the way: go round its end
+      else if(e==='wrap'||e==='dwrap'){for(const ws of e==='dwrap'?[1,-1]:[1]){u+=q.wg;const wv=vo+ws*(q.we-1.15),wall=fbox(F,u+0.15,wv,y+0.5,0.3,2.3,6,col),sz=Math.max(q.s*1.6,0.45*q.k),sv=vo+ws*(q.we+0.15),su=u+0.3+q.wb+sz/2;   // a wall across the way: go round its end
           const st=plat(F,su,sv,y,sz,sz,col);note('el',{type:'wrap',wall,stone:st,end:at(F,u+0.15,vo+ws*q.we,0),dir:F.f.clone(),side:ws},X);grow(wv-1.2,y-2.5);grow(wv+1.2,y+3.5);grow(sv,y);u=su+sz/2;vo=sv}last=0}
       else if(e==='beam'){u+=q.g*0.6;const b=plat(F,u+q.beamL/2,vo,y,q.beamL,q.beamW,col);note('el',{type:'beam',b,dir:F.f.clone()},X);grow(vo-0.6,y-0.5);grow(vo+0.6,y);u+=q.beamL;last=0}   // a thin beam to cross
       else if(e==='mv'){const S2=q.mvS,a0=u+0.7+S2/2,m=mover(F,a0,vo,y,S2,S2,col,F.f,q.mvA,q.mvT);death(F,a0+q.mvA/2,vo,y,q.mvA+S2,S2);   // a platform sliding back and forth: ride it across
@@ -419,19 +503,19 @@ useArea(LOBBY);
       else if(e==='lift'){const S2=q.mvS,lu=u+0.7+S2/2,m=mover(F,lu,vo,y,S2,S2,col,V(0,1,0),q.liftH,q.mvT);death(F,lu,vo,y,S2,S2);   // a lift going up and down
         const eu=lu+S2/2+0.6+q.ex/2,ex=plat(F,eu,vo,y+q.liftH,q.ex,q.ex,col);note('el',{type:'lift',m,exit:ex},X);grow(vo-S2,y-0.6);grow(vo+S2,y+q.liftH);y+=q.liftH;u=eu+q.ex/2;last=0}
       else if(e==='timer'){u+=q.g*0.6;const bp=plat(F,u+1,vo,y,2,2,col),t=button(F,u+1.4,vo+0.75,y),blocks=[];u+=2;   // press the button: the outline blocks go solid for a few seconds
-        for(let j=0;j<q.tn;j++){u+=q.g*0.8;side=-side;const sz=Math.max(q.s,0.35),v=vo+side*q.lat;blocks.push(ghost(F,u+sz/2,v,y-0.25,sz,sz,0.5,col));death(F,u+sz/2,v,y,sz,sz);grow(v-sz/2,y-0.5);grow(v+sz/2,y);u+=sz}
+        for(let j=0;j<q.tn;j++){u+=q.g*0.8;side=-side;const sz=Math.max(q.s,0.35*q.k),v=vo+side*q.lat;blocks.push(ghost(F,u+sz/2,v,y-0.25,sz,sz,0.5,col));death(F,u+sz/2,v,y,sz,sz);grow(v-sz/2,y-0.5);grow(v+sz/2,y);u+=sz}
         u+=q.g*0.8;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);Object.assign(t,{blocks,T:0.8+blocks.length*q.tPer,left:0,shown:-2});TIMERS.push(t);drawTimer(t);
         note('el',{type:'timer',pad:bp,btn:t.box,blocks,exit:ex},X);u+=q.ex;last=0}
-      else if(e==='crumble'){for(let j=0;j<q.cn;j++){u+=q.g*0.85;side=-side;const sz=Math.max(q.s,0.35),v=vo+side*q.lat,b=specBox(F,u+sz/2,v,y,sz,sz,col,'crumble');b.delay=q.crT;death(F,u+sz/2,v,y,sz,sz);   // crumbling blocks fall away just after you touch them
+      else if(e==='crumble'){for(let j=0;j<q.cn;j++){u+=q.g*0.85;side=-side;const sz=Math.max(q.s,0.35*q.k),v=vo+side*q.lat,b=specBox(F,u+sz/2,v,y,sz,sz,col,'crumble');b.delay=q.crT;death(F,u+sz/2,v,y,sz,sz);   // crumbling blocks fall away just after you touch them
           note('el',{type:'stone',b,crumble:true},X);grow(v-sz/2,y-0.5);grow(v+sz/2,y);u+=sz}last=0}
-      else if(e==='mbeam'){u+=q.g*0.6;const L2=q.mbL,A=q.mbA,m=mover(F,u+L2/2,vo-A/2,y,L2,q.mbW,col,F.r,A,q.mbT);death(F,u+L2/2,vo,y,L2,A+q.mbW);   // a super long, thin beam sliding side to side
+      else if(e==='mbeam'){u+=q.g*0.6;const L2=q.mbL,A=q.mbA,m=mover(F,u+L2/2,vo-A/2,y,L2,q.mbW,col,F.r,A,q.mbT);m.side=true;death(F,u+L2/2,vo,y,L2,A+q.mbW);   // a super long, thin beam sliding side to side
         note('el',{type:'mbeam',b:m,dir:F.f.clone()},X);grow(vo-A/2-0.6,y-0.5);grow(vo+A/2+0.6,y);u+=L2;last=0}
       else if(e==='cwc'){let sd=1;const list=[],u0=u;   // a wall run on cracked walls: each one falls away a moment after you touch it
         for(let j=0;j<q.cwn;j++){sd=-sd;u+=q.gw;const v=vo+sd*(q.D/2+0.2),b=specBox(F,u+q.Lw/2,v,y+4,q.Lw,0.4,col,'crumble',6);b.delay=q.cwT;list.push(b);
           const a=at(F,u-0.3,v-0.4,0),c2=at(F,u+q.Lw+0.3,v+0.4,0);reset(V(Math.min(a.x,c2.x),y+4.05,Math.min(a.z,c2.z)),V(Math.max(a.x,c2.x),y+40,Math.max(a.z,c2.z)));u+=q.Lw}
         death(F,(u0+u)/2,vo,y,u-u0,q.D+0.8);u+=q.gw;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);grow(vo-q.D/2-0.6,y-2);grow(vo+q.D/2+0.6,y+4);u+=q.ex;last=0;
         note('el',{type:'walls',walls:list,exit:ex,dir:F.f.clone(),crumble:true},X)}
-      else if(e==='ms'){u+=q.g*0.9;const sz=Math.max(q.s,0.4),A=q.msA,m=mover(F,u+sz/2,vo-A/2,y,sz,sz,col,F.r,A,q.msT);death(F,u+sz/2,vo,y,sz,A+sz);   // a stone sliding side to side across the way
+      else if(e==='ms'){u+=q.g*0.9;const sz=Math.max(q.s,0.4*q.k),A=q.msA,m=mover(F,u+sz/2,vo-A/2,y,sz,sz,col,F.r,A,q.msT);m.side=true;death(F,u+sz/2,vo,y,sz,A+sz);   // a stone sliding side to side across the way
         note('el',{type:'mstone',m},X);grow(vo-A/2-sz/2,y-0.5);grow(vo+A/2+sz/2,y);u+=sz;last=0}
       else if(e==='tw'){u+=q.g*0.6;const bp=plat(F,u+1,vo,y,2,2,col),t=button(F,u+1.4,vo+0.75,y),blocks=[],n=q.twn;u+=2;const u0=u;let sd=1;   // a timed wall run: the walls are outlines until you press the button
         for(let j=0;j<n;j++){sd=-sd;u+=q.gw;const v=vo+sd*(q.D/2+0.2);blocks.push(ghost(F,u+q.Lw/2,v,y+1,q.Lw,0.4,6,col));
@@ -442,6 +526,20 @@ useArea(LOBBY);
         for(const sd of [-1,1])walls.push(ghost(F,lu,vo+sd*(hw+0.25),ly+H/2+0.15,2.4,0.5,H+0.8,col));
         grow(vo-hw-0.5,ly-0.75);grow(vo+hw+0.5,ly+H+0.55);y=ly+H;u=lu+1.7;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);u+=q.ex;
         Object.assign(t,{blocks:walls,T:1+H*q.tsPer,left:0,shown:-2});TIMERS.push(t);drawTimer(t);last=0;note('el',{type:'tshaft',ledge:led,btn:t.box,sides:[[walls[0]],[walls[1]]],exit:ex,narrow:W<1.3},X)}
+      else if(e==='prun'){const poles=[],u0=u;let sd=1;   // a pole run: thin poles in a line and no floor between them; swing from one to the next
+        for(let j=0;j<q.prn;j++){u+=q.prg;sd=-sd;const v=vo+sd*q.prz;poles.push(fbox(F,u,v,y+0.5,q.pw,q.pw,5,col));grow(v-0.6,y-2);grow(v+0.6,y+3)}
+        death(F,(u0+u)/2,vo,y,u-u0+1,2*q.prz+1.2);u+=q.prg*0.8;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);u+=q.ex;last=0;note('el',{type:'poles',poles,caps:[],exits:[ex]},X)}
+      else if(e==='ptop'){const poles=[];let sd=1;   // a staircase of pole tops: stand on each thin pole's top, each a little higher
+        for(let j=0;j<q.ptn;j++){u+=q.g*0.75;sd=-sd;const v=vo+sd*q.lat*0.6,top=y+q.ptr,w=q.pw+0.06*q.k;poles.push(fbox(F,u+w/2,v,top-2.5,w,w,5,col));death(F,u+w/2,v,top,w,w);grow(v-w/2,top-5);grow(v+w/2,top);u+=w;y=top}
+        last=0;note('el',{type:'poles',poles,caps:[],exits:[]},X)}
+      else if(e==='wb'){const list=[],u0=u,y0=y;let sd=1;   // wall bounce: short walls on alternating sides, each higher than the last: bounce up between them
+        for(let j=0;j<q.wbn;j++){sd=-sd;u+=q.wbg;const v=vo+sd*(q.wbD/2+0.2),yb=y0+j*q.wbr;list.push(fbox(F,u+q.wbL/2,v,yb+0.75,q.wbL,0.4,3.5,col));
+          const a=at(F,u-0.3,v-0.4,0),b=at(F,u+q.wbL+0.3,v+0.4,0);reset(V(Math.min(a.x,b.x),yb+2.55,Math.min(a.z,b.z)),V(Math.max(a.x,b.x),yb+40,Math.max(a.z,b.z)));u+=q.wbL}   // no standing on top
+        y=y0+q.wbn*q.wbr;death(F,(u0+u)/2,vo,y0,u-u0,q.wbD+0.8);u+=q.wbg;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);grow(vo-q.wbD/2-0.6,y0-2);grow(vo+q.wbD/2+0.6,y+3);u+=q.ex;last=0;
+        note('el',{type:'walls',walls:list,exit:ex,dir:F.f.clone()},X)}
+      else if(e==='mpr'){const poles=[],u0=u;   // moving poles: thin poles sliding side to side, each a little behind the last; swing across them
+        for(let j=0;j<q.mpn;j++){u+=q.mpg;const m=mover(F,u,vo-q.mpA/2,y+3,q.pw*1.2,q.pw*1.2,col,F.r,q.mpA,q.mpT,5);m.side=true;m.ph=j/q.mpn*q.mpT;poles.push(m);grow(vo-q.mpA/2-0.6,y-2);grow(vo+q.mpA/2+0.6,y+3)}
+        death(F,(u0+u)/2,vo,y,u-u0+1,q.mpA+1.2);u+=q.mpg*0.8;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);u+=q.ex;last=0;note('el',{type:'mpoles',poles,exit:ex},X)}
       else{const wc=e.startsWith('wc'),n=e==='w2'||e==='wl2'?2:wc?+e[2]:1,Lw=e.startsWith('wl')?q.Lwl:wc?q.wc:e==='w'?q.Lw1:q.Lw,D=wc?q.wcD:q.D,r=wallRun(F,u,y,n,Lw,D,wc?q.wcg:q.gw,vo,col);   // wall runs: short, long, or a chain of walls back to back
         u=r.u;const ex=plat(F,u+q.ex/2,vo,y,q.ex,q.ex,col);grow(vo-D/2-0.6,y-2);grow(vo+D/2+0.6,y+4);u+=q.ex;last=0;note('el',{type:'walls',walls:r.list,exit:ex,dir:F.f.clone()},X)}
       zone(F,uS-0.3,u+0.3,Z.v0-1,Z.v1+1,Z.y0-0.6,Z.y1+2.6)}
@@ -451,12 +549,12 @@ for(const d of DCAND){let y=d.y;                                     // lower an
   for(let it=0;it<30;it++){let lo=null;for(const A of AREAS)if(d.x+d.sx/2>A.min.x&&d.x-d.sx/2<A.max.x&&d.z+d.sz/2>A.min.z&&d.z-d.sz/2<A.max.z&&y+0.55>A.min.y&&y-0.6<A.max.y)lo=Math.min(lo??1e9,A.min.y-0.6);if(lo==null)break;y=lo}
   DEATH.push([d.x,y,d.z,d.sx,0.3,d.sz,0xff2a2a,0]);reset(V(d.x-d.sx/2,y-0.6,d.z-d.sz/2),V(d.x+d.sx/2,y+0.55,d.z+d.sz/2))}
 const DEATH_MAT=new THREE.MeshBasicMaterial({vertexColors:true,map:grid});
-let lvlBest=1;try{lvlBest=Math.max(1,Math.min(21,parseInt(localStorage.getItem('grulla-level'))||1))}catch(e){}
-useArea(LOBBY);blk(-8.5,5.95,0.14,2.4,0.14,C.white);blk(-5.5,5.95,0.14,2.4,0.14,C.white);blk(-7,5.95,3.14,0.14,0.14,C.white,2.4);   // a gate over the CONTINUE pad
-const contTop=txtMesh('CONTINUE',0.32,0xffffff),contLv=txtMesh('',0.32,0xffffff);contTop.position.set(-7,2.92,5.95);contLv.position.set(-7,2.54,5.95);scene.add(contTop,contLv);
-function drawContinue(){const top=lvlBest>=21;setTxt(contLv,top?'THE TOP':'LEVEL '+lvlBest,0.32,top?0xffffff:LVC[lvlBest-1])}
+let lvlBest=1;try{lvlBest=Math.max(1,Math.min(NLV+1,parseInt(localStorage.getItem('grulla-level'))||1))}catch(e){}
+useArea(LOBBY);blk(-8.5,5.95+OUTZ,0.14,2.4,0.14,C.white);blk(-5.5,5.95+OUTZ,0.14,2.4,0.14,C.white);blk(-7,5.95+OUTZ,3.14,0.14,0.14,C.white,2.4);   // a gate over the CONTINUE pad
+const contTop=txtMesh('CONTINUE',0.32,0xffffff),contLv=txtMesh('',0.32,0xffffff);contTop.position.set(-7,2.92,5.95+OUTZ);contLv.position.set(-7,2.54,5.95+OUTZ);scene.add(contTop,contLv);
+function drawContinue(){const top=lvlBest>=NLV+1;setTxt(contLv,top?'THE TOP':'LEVEL '+lvlBest,0.32,top?0xffffff:LVC[lvlBest-1])}
 function reachLevel(n){if(n>lvlBest){lvlBest=n;try{localStorage.setItem('grulla-level',n)}catch(e){}drawContinue()}}
-floorPad(V(-7,0,7),0x1d2a36,()=>goTo(lvlBest>=21?TOP:LEVELS[lvlBest-1]));drawContinue();   // back out to the highest level you have reached
+floorPad(V(-7,0,7+OUTZ),0x1d2a36,()=>goTo(lvlBest>=NLV+1?TOP:LEVELS[lvlBest-1]));drawContinue();   // back out to the highest level you have reached
 
 for(let i=0;i<7;i++){const a=i/7*Math.PI*2+0.4,r=90+rnd()*60,x=Math.cos(a)*r,z=28+Math.sin(a)*r,y=38+rnd()*18,w=8+rnd()*8;
   clouds.push([x,y,z,w,2.2,w*0.6,0xffffff],[x+w*0.3,y+1.4,z,w*0.5,2,w*0.45,0xffffff],[x-w*0.35,y+0.8,z+1,w*0.4,1.6,w*0.4,0xffffff])}
@@ -468,6 +566,7 @@ const LATE=[];function lateBlk(x,z,sx,sy,sz,col,y0=0){LATE.push([x,y0+sy/2,z,sx,
 scene.add(new THREE.Mesh(merged(SKY),new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x9aa6b0,fog:false})));
 const cloudMesh=new THREE.Mesh(merged(clouds),new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x9aa6b0,fog:false}));scene.add(cloudMesh);
 
+await window.__LY?.(0.3);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The Grulla model: every player wears it in their chosen fur colour ---------- */
 const FURS=[0xcdb08a,0x3a332e,0x6b4a33,0xd9772b,0xc23b3b,0x3a6fd0,0x3f9e4d,0x7a4fc0];   // player colour choices (gibbon tan first)
 const EYE=new THREE.MeshBasicMaterial({color:0x111111}),SCLERA=new THREE.MeshBasicMaterial({color:0xffffff}),MOUTH=new THREE.MeshBasicMaterial({color:0x1a1212});
@@ -504,8 +603,16 @@ const PM=(()=>{const R=PM_RAW,H=R.hdr,bin=Uint8Array.from(atob(R.bin),c=>c.charC
     +'uniform highp sampler3D uBodySDF;float bodySDF(vec3 p){vec3 q=vec3(abs(p.x),p.y,p.z),lo=vec3('+lo.map(f5)+'),hi=vec3('+hi.map(f5)+'),c=clamp(q,lo,hi),t=(c-lo)/'+f5(st)+'+0.5;'   // the same distances, from the grid as a 3D picture
     +'return (texture(uBodySDF,t/vec3('+nx+'.0,'+ny+'.0,'+nz+'.0)).r-0.5)*'+f5(2*RG)+'+length(q-c);}';
   const tl=new THREE.TextureLoader(),tx=(k,rep)=>{const t=tl.load(R.tex[k]);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;if(rep)t.wrapS=t.wrapT=THREE.RepeatWrapping;return t},TEX={fur:tx('fur',true),chest:tx('chest',true),face:tx('face',false)};
-  const handG=side=>{const g=geo(H.hand,side>0),s=Object.assign({},me.hand);s.bones=me.hand.bones.map(b=>{const p=V(...b.p),q=new THREE.Quaternion(...b.q);if(side>0){p.x=-p.x;q.y=-q.y;q.z=-q.z}return {p,q,parent:b.parent}});   // the right hand mirrors the left
-    g.userData.spec=s;g.boundingSphere.radius+=0.08;return g};
+  const handG=(side,fl=1)=>{const g=geo(H.hand,side>0),s=Object.assign({},me.hand);s.bones=me.hand.bones.map(b=>{const p=V(...b.p),q=new THREE.Quaternion(...b.q);if(side>0){p.x=-p.x;q.y=-q.y;q.z=-q.z}return {p,q,parent:b.parent}});   // the right hand mirrors the left
+    if(fl!==1)shortFingers(g,s,fl);g.userData.spec=s;g.boundingSphere.radius+=0.08;return g};
+  function shortFingers(g,s,fl){   // the fingers and thumb fl times as long: each pressed toward its knuckle, and its middle joint moved in to match
+    const W=s.bones.map(()=>new THREE.Matrix4());s.bones.forEach((b,i)=>{const l=new THREE.Matrix4().compose(b.p,b.q,V(1,1,1));W[i]=b.parent>=0?W[b.parent].clone().multiply(l):l});
+    const at=i=>V().setFromMatrixPosition(W[i]),P=g.attributes.position,SI=g.attributes.skinIndex,SW=g.attributes.skinWeight,v=V();
+    for(const [a,c] of [[1,2],[3,4],[5,6]]){const B=at(a),D=at(c).sub(B).normalize();
+      for(let i=0;i<P.count;i++){let w=0;for(let k=0;k<4;k++){const j=SI.getComponent(i,k);if(j===a||j===c)w+=SW.getComponent(i,k)}if(w<=0)continue;
+        v.fromBufferAttribute(P,i);const t=v.clone().sub(B).dot(D);if(t>0){v.addScaledVector(D,-w*(1-fl)*t);P.setXYZ(i,v.x,v.y,v.z)}}
+      s.bones[c].p=s.bones[c].p.clone().multiplyScalar(fl)}
+    P.needsUpdate=true}
   return {H,me,geo,sdf,tex3,glsl,TEX,handG}})();
 const SDF_U={value:PM.tex3};   // shaders that need the body's shape read it from here
 const PMQ=Object.assign({},GIB,{name:'Grulla',form:3,body:{sx:PM.me.shoulder[0],sy:PM.me.shoulder[1],z:PM.me.shoulder[2]},L:(PM.me.upLen+PM.me.foLen)/2,k1:PM.me.upLen/(PM.me.upLen+PM.me.foLen),eyeBulge:0});   // the gorilla: its arms as long as the model's, the upper arm a little shorter than the forearm
@@ -622,11 +729,11 @@ function shapeFn(q){                          // the mould as a distance: below 
 function sdfBody(q){                          // one smooth mould: head, body and shoulders blended together, so there are no creases or seams
   const B=q.body,H=q.hs,SR=0.085*q.arm*1.04,hcy=0.03*H*q.hy,hu=0.12*H*q.hy,f=shapeFn(q),yb=B.by-B.br,xm=B.sx+SR+0.03;
   return {geo:sdfMesh(f,xm,yb-0.015,hcy+hu+0.015,-0.15,0.15,B.cell),bottom:yb,f}}
-function buildModelPM(q){const k='pm3';if(modelCache.has(k))return modelCache.get(k);const me=PM.me,lg=PM.geo(PM.H.body),m=new THREE.Mesh(lg),rc=new THREE.Raycaster();m.updateMatrixWorld();
+function buildModelPM(q){const k='pm3'+(q.fing||'');if(modelCache.has(k))return modelCache.get(k);const me=PM.me,lg=PM.geo(PM.H.body),m=new THREE.Mesh(lg),rc=new THREE.Raycaster();m.updateMatrixWorld();
   const g=new THREE.RingGeometry(0.0001,1,32,8),gp=g.attributes.position,mx=me.mouth[0],my=me.mouth[1],rx=me.mouthW,ry=me.mouthH;   // the mouth: a hole that opens over the drawn mouth when it talks
   for(let i=0;i<gp.count;i++){const x=mx+gp.getX(i)*rx,y=my+gp.getY(i)*ry;rc.set(V(x,y,1),V(0,0,-1));const h=rc.intersectObject(m)[0];if(h){const n=h.face.normal;gp.setXYZ(i,h.point.x+n.x*0.0012,h.point.y+n.y*0.0012,h.point.z+n.z*0.0012)}else gp.setXYZ(i,x,y,0)}
   g.computeVertexNormals();ones(g);g.setAttribute('muv',g.attributes.uv.clone());
-  const M={geo:lg,sdf:PM.sdf,parts:[{geo:g,mat:'mouth',cav:[rx,ry],p:V(),s:V(1,1,1),qt:null}],bottom:me.bottom,up:[PM.geo(PM.H.up),PM.geo(PM.H.up,true)],fo:[PM.geo(PM.H.fo),PM.geo(PM.H.fo,true)],hands:[PM.handG(-1),PM.handG(1)],pm:me};
+  const M={geo:lg,sdf:PM.sdf,parts:[{geo:g,mat:'mouth',cav:[rx,ry],p:V(),s:V(1,1,1),qt:null}],bottom:me.bottom,up:[PM.geo(PM.H.up),PM.geo(PM.H.up,true)],fo:[PM.geo(PM.H.fo),PM.geo(PM.H.fo,true)],hands:[PM.handG(-1,q.fing||1),PM.handG(1,q.fing||1)],pm:me};
   modelCache.set(k,M);return M}
 function buildModel(q){                       // smooth moulded body plus face, ears and features
   if(q.form===3)return buildModelPM(q);
@@ -767,7 +874,8 @@ function armIK(arm,sh,hand,side,fwd,yaw,L=0.34,q=null){           // two-bone ar
   arm.el.position.copy(_e);arm.sh.position.copy(sh);arm.hand.position.copy(H);if(q)arm.hand.quaternion.copy(q);   // the hand turns with your controller
   else arm.hand.quaternion.setFromEuler(_eh.set(0,yaw+Math.PI,0)).multiply(_cq2.setFromAxisAngle(_ZA,arm.hand.userData.side*Math.PI/2));   // no controller: palm down, fingers ahead
 }
-const PLAYER_ARM=1/1.15;   // players' arms and hands are 1.15 times smaller than the model's (the monsters keep theirs)
+const PLAYER_ARM=1/1.15,PLAYER_Q=Object.assign({},BASE,{fing:0.75});   // players' fingers are 0.75 as long as the model's
+   // players' arms and hands are 1.15 times smaller than the model's (the monsters keep theirs)
 function slimArms(G){G.arms.forEach(a=>{a.k=PLAYER_ARM;a.el.scale.multiplyScalar(PLAYER_ARM);a.sh.scale.multiplyScalar(PLAYER_ARM);a.hand.scale.multiplyScalar(PLAYER_ARM)});return G}
 function poseGorilla(G,head,yaw,pitch,hl,hr,fp=false,ql=null,qr=null){     // yaw: the way the gorilla faces (its front is +z); fp: first-person arms
   G.body.position.copy(head);G.body.rotation.set(0,yaw,0);
@@ -792,7 +900,7 @@ try{const s=(localStorage.getItem('grulla-rgb')||'').split(',').map(Number),old=
   if(s.length===3&&s.every(v=>v>=1&&v<=10))myRGB=s.map(lv);else if(FURS.includes(old))myRGB=toLv(old);myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
 if(!myName)myName='GRULLA'+Math.floor(100+Math.random()*900);
 let myColor=rgbHex(myRGB);
-const me=slimArms(makeGorilla(myColor));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
+const me=slimArms(makeGorilla(myColor,PLAYER_Q));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
 const hands=[0,1].map(()=>{
   return {last:V(),off:V(),n:V(0,1,0),imp:0,tapT:0,wallT:0,pull:0,prevOff:V(),was:false,coll:false,active:false,reset:true,grip:null,src:null,ray:null,pcDown:false}});
 for(let i=0;i<2;i++){const ray=renderer.xr.getController(i);rig.add(ray);   // each controller's pointing direction turns its hand
@@ -802,6 +910,7 @@ for(let i=0;i<2;i++){const grip=renderer.xr.getControllerGrip(i);rig.add(grip);
   grip.addEventListener('connected',e=>{const s=e.data.handedness==='left'?0:1;grip.userData.side=s;hands[s].grip=grip;hands[s].src=e.data;hands[s].reset=true});
   grip.addEventListener('disconnected',()=>{const s=grip.userData.side;if(s!=null){hands[s].grip=null;hands[s].src=null}})}
 
+await window.__LY?.(0.42);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- Collision: swept spheres against boxes ---------- */
 function pushOut(p,r,nAcc,stand=0){let hit=false;   // stand: cosine of the steepest slope you can rest on without sliding
   for(let it=0;it<4;it++){let any=false;const list=near(p),nl=list.length,nn=nl+MOVERS.length;
@@ -874,16 +983,18 @@ function stepWorld(dt){mT+=dt;placeMovers();const me0=S.lastBody;
     if(b.cr<0&&!b.off&&(S.groundBox===b||hands.some(h=>h.active&&h.coll&&h.box===b))){b.cr=0;tap(0.35)}
     if(b.cr>=0){b.cr+=dt;if(b.cr<b.delay){b.mesh.position.set(b.home.x+(Math.random()-0.5)*0.05,b.home.y,b.home.z+(Math.random()-0.5)*0.05);if(Math.random()<0.6)puff(b,1,0.1)}
       else if(b.cr<b.delay+3){if(!b.off){b.off=true;b.mesh.visible=false;puff(b,24,0.4)}}else{b.off=false;b.mesh.visible=true;b.mesh.position.copy(b.home);b.cr=-1}}}
-  stepDust(dt);
+  stepDust(dt);stepStartBtns();
   for(const t of TIMERS){
     if(t.left<=0&&(hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,t.bmin,t.bmax))||(Math.hypot(S.lastBody.x-t.bc.x,S.lastBody.z-t.bc.z)<0.45&&Math.abs(S.lastBody.y-t.bc.y)<0.7))){t.left=t.T;setGhosts(t,true);tap(0.9)}
     if(t.left>0){t.left-=dt;if(t.left<=0){t.left=0;setGhosts(t,false)}const sh=Math.ceil(t.left);if(sh!==t.shown){t.shown=sh;drawTimer(t);if(t.left>0)tap(0.25)}}}}
+function stepStartBtns(){for(const s of STARTB){const inn=hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,s.bmin,s.bmax))||(S.mode==='desktop'&&Math.hypot(S.lastBody.x-s.bc.x,S.lastBody.z-s.bc.z)<0.35&&Math.abs(S.lastBody.y-s.bc.y)<0.7);
+  if(inn&&!s.in){const st=checkpoints.find(c=>c.name==='Start');if(st){goTo(st);tap(0.9)}}s.in=inn}}
 function setGhosts(t,on){for(const b of t.blocks){b.off=!on;b.mesh.visible=on;b.line.visible=b.fill.visible=!on}setGlow(t.mesh,on?GLOWR:GLOWG)}   // pressed: red until its blocks fade again
-function carry(dt){let cd=null;const g=S.groundBox;          // ride what you stand on or hold on to
-  if(g&&g.mover&&g.dp.lengthSq())cd=g.dp;
-  else for(const h of hands)if(h.active&&h.was&&h.box&&h.box.mover&&h.box.dp.lengthSq()){cd=h.box.dp;break}   // holding a moving block carries you along with it, so it can't pull out of your hand
+function carry(dt){let cd=null,src=null;const g=S.groundBox;          // ride what you stand on or hold on to
+  if(g&&g.mover&&g.dp.lengthSq()){cd=g.dp;src=g}
+  else for(const h of hands)if(h.active&&h.was&&h.box&&h.box.mover&&h.box.dp.lengthSq()){cd=h.box.dp;src=h.box;break}   // holding a moving block carries you along with it, so it can't pull out of your hand
   for(const h of hands)if(h.active&&h.was&&h.box&&h.box.mover)h.last.add(h.box.dp);
-  (S.platV||(S.platV=V())).set(0,0,0);if(cd){rig.position.add(cd);S.lastBody.add(cd);S.lastRig.add(cd);S.platV.set(cd.x/dt,0,cd.z/dt)}}   // the ride itself isn't your push
+  (S.platV||(S.platV=V())).set(0,0,0);if(cd){rig.position.add(cd);S.lastBody.add(cd);S.lastRig.add(cd);if(!src.side)S.platV.set(cd.x/dt,0,cd.z/dt)}}   // the ride itself isn't your push
 function worldSnap(){return {mT,b:SPECIAL.map(b=>[b.off,b.cr,b.mesh.visible]),t:TIMERS.map(t=>t.left),g:S.groundBox,hb:hands.map(h=>h.box)}}   // for tests
 function worldRestore(o){mT=o.mT;SPECIAL.forEach((b,i)=>{[b.off,b.cr,b.mesh.visible]=o.b[i];if(b.line)b.line.visible=b.fill.visible=!b.mesh.visible;if(b.home)b.mesh.position.copy(b.home)});
   TIMERS.forEach((t,i)=>{t.left=o.t[i];t.mesh.material.color.set(t.left>0?0x34c759:0xff3b30)});S.groundBox=o.g;hands.forEach((h,i)=>h.box=o.hb[i]);placeMovers();MOVERS.forEach(b=>b.dp.set(0,0,0))}
@@ -891,7 +1002,7 @@ function worldRestore(o){mT=o.mT;SPECIAL.forEach((b,i)=>{[b.off,b.cr,b.mesh.visi
 /* ---------- Speedrun: from leaving the start of level 1 to the top, with or without checkpoints; your best run comes back as a ghost; a global leaderboard ---------- */
 const FB='https://grulla-c77a6-default-rtdb.firebaseio.com';   // the leaderboard's Firebase Realtime Database
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null};
-const CV='c2';   // course version: times and ghosts from an older, shorter course don't mix with this one
+const CV='c3';   // course version: times and ghosts from an older, shorter course don't mix with this one
 const RUN={on:false,armed:false,t0:0,last:0,maxLvl:1,mode:LS('grulla-mode')==='nocp'?'nocp':'cp',lastMode:'cp',best:{cp:+LS('grulla-'+CV+'-best-cp')||0,nocp:+LS('grulla-'+CV+'-best-nocp')||0},
   txt:'',doneT:-1e9,failT:-1e9,newBest:false,rec:[],recT:-1,ghost:null,gi:0,ghostT:0,modeIn:false};
 const MODE_NAME={cp:'CHECKPOINTS',nocp:'NO CHECKPOINTS'};
@@ -903,20 +1014,20 @@ function placeWatch(hw){const now=performance.now()/1000;if(!(RUN.on||RUN.armed|
 function drawWatch(top,main,col){const k=top+'|'+main+col;if(k===RUN.txt)return;RUN.txt=k;const g=wcv.getContext('2d');g.clearRect(0,0,320,128);g.fillStyle='#1d2a36';g.beginPath();g.roundRect(4,4,312,120,18);g.fill();
   pxText(g,top,160,30,18,'#9fb3c8','center',292);pxText(g,main,160,82,42,col,'center',292);wtex.needsUpdate=true}
 // the switch by level 1: checkpoints on or off for your next run
-lateBlk(-2.9,4.65,0.12,0.45,0.12,C.white);lateBlk(-2.9,4.35,0.06,1.0,0.06,C.white);
-addCol({min:V(-3.05,0.45,4.5),max:V(-2.75,0.57,4.8)});const modeBtn=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.3),outlined(new THREE.MeshLambertMaterial({color:GLOWG,emissive:0x1a7a35})));modeBtn.position.set(-2.9,0.51,4.65);modeBtn.userData.halo=new THREE.Mesh(modeBtn.geometry,new THREE.MeshBasicMaterial({color:GLOWG,transparent:true,opacity:0.3,depthWrite:false,blending:THREE.AdditiveBlending}));modeBtn.userData.halo.scale.setScalar(1.22);modeBtn.add(modeBtn.userData.halo);hull(modeBtn);
+lateBlk(-2.9,4.65+OUTZ,0.12,0.45,0.12,C.white);lateBlk(-2.9,4.35+OUTZ,0.06,1.0,0.06,C.white);
+addCol({min:V(-3.05,0.45,4.5+OUTZ),max:V(-2.75,0.57,4.8+OUTZ)});const modeBtn=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.3),outlined(new THREE.MeshLambertMaterial({color:GLOWG,emissive:0x1a7a35})));modeBtn.position.set(-2.9,0.51,4.65+OUTZ);modeBtn.userData.halo=new THREE.Mesh(modeBtn.geometry,new THREE.MeshBasicMaterial({color:GLOWG,transparent:true,opacity:0.3,depthWrite:false,blending:THREE.AdditiveBlending}));modeBtn.userData.halo.scale.setScalar(1.22);modeBtn.add(modeBtn.userData.halo);hull(modeBtn);
 const mcv=document.createElement('canvas');mcv.width=256;mcv.height=128;const mtex=new THREE.CanvasTexture(mcv);mtex.colorSpace=THREE.SRGBColorSpace;
-const mdk=new THREE.MeshLambertMaterial({color:0x1d2a36}),modePanel=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.45,0.05),[mdk,mdk,mdk,mdk,new THREE.MeshBasicMaterial({map:mtex}),mdk]);modePanel.position.set(-2.9,1.22,4.35);scene.add(modeBtn,modePanel);
+const mdk=new THREE.MeshLambertMaterial({color:0x1d2a36}),modePanel=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.45,0.05),[mdk,mdk,mdk,mdk,new THREE.MeshBasicMaterial({map:mtex}),mdk]);modePanel.position.set(-2.9,1.22,4.35+OUTZ);scene.add(modeBtn,modePanel);
 function drawMode(){const g=mcv.getContext('2d'),n=RUN.mode==='nocp';if(typeof setGlow==='function')setGlow(modeBtn,n?GLOWR:GLOWG);g.fillStyle=n?'#e0352b':'#2fb84f';g.fillRect(0,0,256,128);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
   pxText(g,n?'NO CHECKPOINTS':'CHECKPOINTS ON',128,48,24,'#fff','center',236);pxText(g,'PRESS TO SWITCH',128,96,14,'#fff','center',236);mtex.needsUpdate=true}
 drawMode();
-function checkModeBtn(){const p=S.lastBody,inn=hands.some(h=>(S.mode==='desktop'||h.active)&&h.last.x>-3.12&&h.last.x<-2.68&&h.last.z>4.43&&h.last.z<4.87&&h.last.y>0.38&&h.last.y<0.7)||(Math.hypot(p.x+2.9,p.z-4.65)<0.45&&p.y<1.2);
+function checkModeBtn(){const p=S.lastBody,inn=hands.some(h=>(S.mode==='desktop'||h.active)&&h.last.x>-3.12&&h.last.x<-2.68&&h.last.z>4.43+OUTZ&&h.last.z<4.87+OUTZ&&h.last.y>0.38&&h.last.y<0.7)||(Math.hypot(p.x+2.9,p.z-4.65-OUTZ)<0.45&&p.y<1.2);
   if(inn&&!RUN.modeIn&&!RUN.on){RUN.mode=RUN.mode==='cp'?'nocp':'cp';LS('grulla-mode',RUN.mode);drawMode();tap(0.8);RUN.txt=''}RUN.modeIn=inn}
 // leaderboards: two boards on the north wall
 const LB={cp:[],nocp:[],state:FB?'LOADING...':'LEADERBOARD NOT SET UP YET'};
 const boards=['cp','nocp'].map((m,i)=>{const cv=document.createElement('canvas');cv.width=512;cv.height=384;const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
   const dk=new THREE.MeshLambertMaterial({color:0x1d2a36}),mesh=new THREE.Mesh(new THREE.BoxGeometry(3.2,2.4,0.08),[dk,dk,dk,dk,new THREE.MeshBasicMaterial({map:tex}),dk]);
-  mesh.position.set(i?-9.3:-12.9,1.5,-1.36);scene.add(mesh);return {m,cv,tex}});
+  mesh.position.set(i?-9.3:-12.9,1.5,-1.36+OUTZ);scene.add(mesh);return {m,cv,tex}});
 function drawBoards(){for(const B of boards){const g=B.cv.getContext('2d'),list=LB[B.m];g.fillStyle='#1d2a36';g.fillRect(0,0,512,384);
   g.fillStyle=B.m==='cp'?'#2fb84f':'#e0352b';g.fillRect(0,0,512,58);pxText(g,B.m==='cp'?'FASTEST - CHECKPOINTS':'FASTEST - NO CHECKPOINTS',256,30,22,'#fff','center',480);
   if(!list.length)pxText(g,LB.state==='OK'?'NO RUNS YET - BE FIRST!':LB.state,256,190,18,'#9fb3c8','center',470);
@@ -935,7 +1046,7 @@ drawBoards();lbLoad();setInterval(()=>{if(!RUN.on)lbLoad()},60000);
 let ghostG=null;const _g1=V(),_g2=V(),_g3=V();
 function loadGhost(m){try{const g=JSON.parse(LS('grulla-'+CV+'-ghost-'+m)||'null');return g&&Array.isArray(g.d)&&g.d.length>=22&&g.d.length%11===0&&g.d.every(x=>typeof x==='number'&&isFinite(x))?g:null}catch(e){return null}}
 function showGhost(m){RUN.ghost=loadGhost(m);RUN.gi=0;RUN.ghostT=0;if(!RUN.ghost){if(ghostG)ghostG.root.visible=false;return}
-  if(!ghostG||ghostG.col!==myColor){if(ghostG)scene.remove(ghostG.root);ghostG=slimArms(makeGorilla(myColor));ghostG.col=myColor;
+  if(!ghostG||ghostG.col!==myColor){if(ghostG)scene.remove(ghostG.root);ghostG=slimArms(makeGorilla(myColor,PLAYER_Q));ghostG.col=myColor;
     const gm=x=>{const c=x.clone();c.transparent=true;c.opacity=0.5;c.depthWrite=false;if(c.emissive)c.emissive.setHex(myColor).multiplyScalar(0.45);return c};   // see-through, glowing a little
     ghostG.root.traverse(o=>{if(o.isMesh&&o.userData.hull)o.visible=false;else if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(gm):gm(o.material);o.castShadow=false}});scene.add(ghostG.root)}
   ghostG.root.visible=true;playGhost(0)}
@@ -1007,6 +1118,11 @@ function storeVel(dt,touching){
 }
 
 /* ---------- VR locomotion (Gorilla Locomotion method) ---------- */
+const isPole=b=>!!b&&b.max.y-b.min.y>0.6&&b.max.x-b.min.x<=1.0&&b.max.z-b.min.z<=1.0;   // something thin and upright you can wrap your hands round
+function poleOut(b,p,out){out.set(p.x-b.c.x,0,p.z-b.c.z);const l=out.length();if(l<1e-4)return out;return out.multiplyScalar(1/l)}   // straight out from the pole's middle, level
+const _pa=V(),_pb=V();
+function pinchPole(){const [a,b]=hands;if(!(a.active&&b.active&&a.was&&b.was&&a.box&&a.box===b.box&&isPole(a.box)))return null;   // pinch climbing: both hands on one pole, on opposite sides of it
+  return poleOut(a.box,a.last,_pa).dot(poleOut(a.box,b.last,_pb))<-0.3?a.box:null}
 function stepXR(dt,frame){
   const pose=frame.getViewerPose(renderer.xr.getReferenceSpace());if(!pose)return;
   const hp=pose.transform.position,headLocal=V(hp.x,hp.y,hp.z);
@@ -1037,7 +1153,8 @@ function stepXR(dt,frame){
   moveBody(S.vel.clone().multiplyScalar(dt),dt,true);
   // 2) a planted hand stays put and the body moves instead
   const onMv=h=>!!(h.box&&h.box.mover),wallHands=hands.filter(h=>h.active&&h.was&&isWall(h.n)&&!onMv(h)).length;
-  const pinch=wallHands>1&&hands[0].n.dot(hands[1].n)<-0.5;          // squeezing a pole, or both walls of a shaft: no slipping
+  const pp=pinchPole();   // both hands squeezing the same pole from opposite sides
+  const pinch=!!pp||wallHands>1&&hands[0].n.dot(hands[1].n)<-0.5;          // squeezing a pole, or both walls of a shaft: no slipping
   hands.forEach((h,i)=>{h.coll=false;if(!h.active)return;target(h,cur);if(MON.on&&MON.hold[i])h.ghost=true;else if(h.ghost&&minGap(cur)>R+0.01)h.ghost=false;if(h.ghost){h.last.copy(cur);h.was=false;return}   // holding a body: this hand doesn't push you around
     const trav=_t.copy(cur).sub(h.last);
     if(h.was){
@@ -1046,6 +1163,7 @@ function stepXR(dt,frame){
       if(isWall(h.n)?(out>CFG.wallRelease*dt||h.pull>CFG.wallPull):out>CFG.releaseSpeed*dt)return;   // let go: hand really pulled back, or a fast push-off from a wall
       const r=sweep(h.last,trav,R,true,true);
       if(r.hit){if(r.n.lengthSq())h.n.copy(r.n);h.box=HIT}
+      if(pp&&h.box===pp)poleOut(pp,h.last,h.n);   // on a pole you're squeezing, the hand always pushes straight out from its middle: near a corner its face doesn't flip from one side to the next
       else{const gap=minGap(h.last);if(!((h.n.y>0.6&&gap<R+CFG.floorGrip)||(isWall(h.n)&&gap<R+CFG.wallGrip)))return}
       if(isWall(h.n)&&!onMv(h)){                                      // wall grip: holds, then slides, then lets go (not the side of a moving block: that's a handhold)
         if(!pinch)h.wallT+=dt*(wallHands>1?0.5:1);                    // two hands on walls tire half as fast
@@ -1059,10 +1177,11 @@ function stepXR(dt,frame){
     }
     h.coll=true});
   const both=hands[0].coll&&hands[1].coll;
-  if(both&&isWall(hands[0].n)&&isWall(hands[1].n)&&hands[0].n.dot(hands[1].n)<-0.5)for(let i=0;i<2;i++)first[i].addScaledVector(hands[i].n,-first[i].dot(hands[i].n));   // pinching: pressing in doesn't move you
+  if(both&&(pp&&hands[0].box===pp&&hands[1].box===pp||isWall(hands[0].n)&&isWall(hands[1].n)&&hands[0].n.dot(hands[1].n)<-0.5))for(let i=0;i<2;i++)first[i].addScaledVector(hands[i].n,-first[i].dot(hands[i].n));   // pinching: pressing in doesn't move you
   if(hands[0].coll||hands[1].coll){S.vel.set(0,0,0);moveBody(both?first[0].add(first[1]).multiplyScalar(0.5):first[0].add(first[1]),dt,false)}
   // 3) final hand positions
-  for(const h of hands){if(!h.active)continue;target(h,cur);if(h.ghost){h.last.copy(cur);continue}const trav=cur.clone().sub(h.last);
+  for(const h of hands){if(!h.active)continue;target(h,cur);if(h.ghost){h.last.copy(cur);continue}if(pp&&both&&h.coll&&h.box===pp)continue;   // squeezing a pole: both hands stay where they grip it
+    const trav=cur.clone().sub(h.last);
     const r=sweep(h.last,trav,R,true,!both);
     if(r.hit){h.last.copy(r.pos);if(!h.coll){if(isWall(r.n)&&tired(h))continue;h.n.copy(r.n);h.box=HIT;h.imp=trav.length()/dt;h.pull=0}h.coll=true}else h.last.copy(cur)}
   for(const h of hands)if(h.active&&!(h.coll&&isWall(h.n))&&(h.coll||minGap(h.last)>R+0.03))h.wallT=0;   // grip refills off the wall
@@ -1204,7 +1323,7 @@ function onPose(id,d){                                  // what another player s
   if(!d||typeof d!=='object'||typeof id!=='string')return;const v=[].concat(d.h,d.l,d.r,d.y,d.p);
   if(v.length!==11||v.some(x=>typeof x!=='number'||!isFinite(x)||Math.abs(x)>1e4))return;
   const col=Number.isInteger(d.c)&&d.c>=0&&d.c<=0xffffff?d.c:FURS[0];
-  let o=others.get(id);if(!o){const G=slimArms(makeGorilla());G.root.traverse(m=>m.layers.enable(5));scene.add(G.root);o=Object.assign(G,{t:null,seen:0,h:V(),l:V(),r:V(),yaw:0,pitch:0,init:false,nm:null,tag:null});others.set(id,o);net.voiceSync?.()}
+  let o=others.get(id);if(!o){const G=slimArms(makeGorilla(BASE.fur,PLAYER_Q));G.root.traverse(m=>m.layers.enable(5));scene.add(G.root);o=Object.assign(G,{t:null,seen:0,h:V(),l:V(),r:V(),yaw:0,pitch:0,init:false,nm:null,tag:null});others.set(id,o);net.voiceSync?.()}
   o.t=d;o.tm=typeof d.m==='number'&&d.m>=0&&d.m<=1?d.m:0;o.tq=[qv(d.lq),qv(d.rq)];o.tf=[fv(d.lf),fv(d.rf)];o.setColor(col);nameTag(o,cleanName(d.n)||'MONKE');o.root.visible=d.v===1;o.seen=performance.now()}   // computer players are invisible spectators
 function myPose(){const {hw,yaw,pitch}=camPose(),r=x=>Math.round(x*1000)/1000,a=p=>[r(p.x),r(p.y),r(p.z)];
   const q4=q=>q?[r(q.x),r(q.y),r(q.z),r(q.w)]:null;
@@ -1442,11 +1561,12 @@ function pcFrame(){
   else{const k=pcAim(mouseXY),id=k?k.id:null;if(id!==PCS.hover){PCS.hover=id;drawKeys()}}
   if(others.size!==PCS.count){PCS.count=others.size;drawScreen()}
   if(Math.floor(performance.now()/500)!==PCS.blinkT){PCS.blinkT=Math.floor(performance.now()/500);if(camera.getWorldPosition(_tip).distanceTo(scr.position)<6)drawScreen()}}   // the cursor blinks
-drawKeys();drawScreen();if(!gateOn)startNet();
+drawKeys();drawScreen();
 
+await window.__LY?.(0.55);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- Audio: a soft tap when a hand lands ---------- */
 let ac=null,noiseBuf=null;
-function initAudio(){if(ac){ac.resume?.();startMic();voiceInit();return}try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}startMic();voiceInit();
+function initAudio(){if(ac){ac.resume?.();startMic();voiceInit();return}try{ac=window.__ac||new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}startMic();voiceInit();
   noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
 function tap(vol){if(!ac||!noiseBuf)return;const t=ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
   s.buffer=noiseBuf;f.type='lowpass';f.frequency.value=700+vol*1200;g.gain.setValueAtTime(vol*0.8,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.09);
@@ -1472,6 +1592,7 @@ addEventListener('keydown',e=>{S.keys[e.code]=true;if(e.code==='KeyM'&&!e.repeat
 addEventListener('keyup',e=>{S.keys[e.code]=false});
 addEventListener('blur',()=>{S.keys={}});
 
+await window.__LY?.(0.58);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The lab: the lobby you start in. Kept simple: plain colours, clean shapes, lit like the rest of the game ---------- */
 const LAB=(()=>{
   const X0=-12,X1=12,Z0=84,Z1=116,H=3.8;
@@ -1593,13 +1714,14 @@ const LAB=(()=>{
     if((ft-=dt)<=0){ft=Math.random()<0.18?0.03+Math.random()*0.08:0.2+Math.random()*1.4;flick=Math.random()<0.22?0.15+Math.random()*0.35:1}   // the cell's light stutters
     LT[0].intensity=LT[0].userData.I*flick;if(CELL_LAMP)CELL_LAMP.color.setScalar(0.2+0.8*flick);LT[1].intensity=LT[1].userData.I;LT[2].intensity=LT[2].userData.I;LT[3].intensity=LT[3].userData.I*(0.85+0.15*Math.sin(t*7.3)*Math.sin(t*2.1));const bl=Math.pow(Math.max(0,Math.sin(t*3.2)),3);for(const a of AMBER)a.material.color.setRGB(0.55+0.45*bl,0.3+0.33*bl,0.08+0.1*bl)}
   return {X0,X1,Z0,Z1,H,inside,step,portal,finish,box,solidBox,col,put,M,labSign,floor:FL,cell:{x0:CX0,x1:CX1,z0:CZ0,z1:CZ1,door:[DX0,DX1]},SHADE,BOX,CYL,setZone}})();
-const START_CP=checkpoints.find(c=>c.name==='Start');LAB.portal(-6,86.6,0,'DIFFICULTY CHART',()=>goTo(START_CP));LAB.portal(0,38.5,Math.PI,'BACK TO THE LAB',()=>goTo(LAB_CP),true);   // through the portal to the chart, and back
+const START_CP=checkpoints.find(c=>c.name==='Start');LAB.portal(-6,86.6,0,'DIFFICULTY CHART',()=>goTo(START_CP));LAB.portal(0,38.5+OUTZ,Math.PI,'BACK TO THE LAB',()=>goTo(LAB_CP),true);   // through the portal to the chart, and back
 
+await window.__LY?.(0.62);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The hotel: an old, grand hotel, through the HOTEL portal in the lab. Laid out at 60.5 x 28 and built at 0.7 of that (about 42 x 20 m), on two floors.
    The lobby is two storeys high, with an imperial staircase: one flight up to a landing with a gold statue under a tall window, then two curved flights up to
    galleries that run round three sides of the lobby at the first-floor level. Off the lobby on each floor: a corridor with twelve guest rooms, each with a bathroom.
    The lifts are out of order. Plain colours, like a model; the light is baked into the colours; a fixed seed, so everyone gets the same hotel ---------- */
-const HOTEL=(()=>{const OX=160,OZ=30,W=60.5,D=28,K=0.7,F2=4.8,RH=4.4,H=10,TOPW=10.2;
+const HOTEL=(()=>{const OX=1500,OZ=30,W=60.5,D=28,K=0.7,F2=4.8,RH=4.4,H=10,TOPW=10.2;
   let sd=5150;const rnd=()=>{sd=sd+0x6D2B79F5|0;let t=Math.imul(sd^sd>>>15,1|sd);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
   const R=(a,b)=>a+rnd()*(b-a),RI=(a,b)=>Math.floor(R(a,b+1)),chance=p=>rnd()<p,pick=a=>a[Math.floor(rnd()*a.length)];
   const _d=new THREE.Color(),_e=new THREE.Color(),mix=(a,b,t)=>{_d.set(a).lerp(_e.set(b),t);return _d.getHex()},shade=(c,f)=>{_d.set(c).multiplyScalar(f);return _d.getHex()},jit=(c,j=0.06)=>shade(c,1+R(-j,j));
@@ -1802,6 +1924,7 @@ const HOTEL=(()=>{const OX=160,OZ=30,W=60.5,D=28,K=0.7,F2=4.8,RH=4.4,H=10,TOPW=1
   function step(dt){if((ft-=dt)<=0){ft=Math.random()<0.25?0.03+Math.random()*0.09:0.2+Math.random()*2;fl=Math.random()<0.3?0.25+Math.random()*0.3:1}GM.fl.color.setScalar(fl)}   // an old bulb or two stutters
   return {OX,OZ,W,D,K,F2,inside,step,CP,ROOMS,GUEST}})();
 LAB.portal(-8.5,108.6,0,'HOTEL',()=>goTo(HOTEL.CP));   // the way in, by the west wall of the lab
+await window.__LY?.(0.8);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- Monster practice: an NPC in a pen in the lobby. Press the button by the pen to become a monster, then kill it, many gory ways ---------- */
 renderer.localClippingEnabled=true;
 const PEN={c:V(7.2,0,88.6),r:3.0};   // its cell in the lab
@@ -1879,7 +2002,7 @@ const _bx=V(),_by=V(),_bm=new THREE.Matrix4();
 const FLOORD=new Map();   // how much blood has landed where on the floor: enough and it becomes a pool
 function floorUnder(p,up=0.12,down=0.15){let best=null,by=-1e9;for(const b of near(p)){if(b.off||b.mover)continue;const ox=p.x-b.c.x,oz=p.z-b.c.z,lx=ox*b.cs-oz*b.sn,lz=ox*b.sn+oz*b.cs;if(Math.abs(lx)>b.e.x||Math.abs(lz)>b.e.z)continue;   // the highest solid top right under a point: the floor, or what's standing on it (the cell's floor is raised)
   const top=b.c.y+b.e.y;if(top<=p.y+up&&top>=p.y-down&&top>by){by=top;best=b}}return best}
-const _sb=V(),_sn=V();function stainBox(p,n){if(n.y>0.85){const b=floorUnder(p),lobby=p.y<0.04&&Math.abs(p.x)<29.6&&p.z>-1.4&&p.z<57.4;return lobby&&(!b||b.c.y+b.e.y<0.01)?PAINT.GROUND:b}   // which floor or wall it's on, if it can be painted
+const _sb=V(),_sn=V();function stainBox(p,n){if(n.y>0.85){const b=floorUnder(p),lobby=p.y<0.04&&Math.abs(p.x)<29.6&&p.z>-1.4+OUTZ&&p.z<57.4+OUTZ;return lobby&&(!b||b.c.y+b.e.y<0.01)?PAINT.GROUND:b}   // which floor or wall it's on, if it can be painted
   _sb.copy(p).addScaledVector(n,0.006);_sn.set(0,0,0);HIT=null;if(pushOut(_sb,0.012,_sn,0)&&HIT&&!HIT.mover)return HIT;return null}
 function stain(p,n,s,grow=0,o={}){const box=stainBox(p,n);if(box){const art=o.art??Math.random()<0.5;   // painted in, like the blood from a split
     if(grow){const pp=POOLS.filter(q=>q.box);if(pp.length>150)POOLS.splice(POOLS.indexOf(pp[0]),1);POOLS.push({i:-1,box,p:p.clone(),n:n.clone(),s:0.04,ps:0,max:s*1.25,rate:grow,art});return POOLS[POOLS.length-1]}   // a pool: painted bigger and bigger as it spreads (below)
@@ -1920,7 +2043,7 @@ const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[];let clock=0,
   const stamps=(()=>{const src=BATLAS.map.image,tints=[[160,10,16],[105,3,8],[128,14,10]],out=[];   // the 16 blood shapes in 3 reds: bright from arteries, dark from veins, and between
     for(const t of tints){const row=[];for(let k=0;k<16;k++){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');const sx=(k%4)*256,sy=Math.floor(k/4)*256;
       g.drawImage(src,sx,sy,256,256,0,0,128,128);g.globalCompositeOperation='multiply';g.fillStyle=`rgb(${t[0]},${t[1]},${t[2]})`;g.fillRect(0,0,128,128);g.globalCompositeOperation='destination-in';g.drawImage(src,sx,sy,256,256,0,0,128,128);row.push(c)}out.push(row)}return out})();
-  const GROUND={min:V(-29.6,-1,-1.4),max:V(29.6,0,57.4),ground:true};
+  const GROUND={min:V(-29.6,-1,-1.4+OUTZ),max:V(29.6,0,57.4+OUTZ),ground:true};
   function face(box,n){const a=Math.abs(n.x)>Math.abs(n.y)?(Math.abs(n.x)>Math.abs(n.z)?0:2):(Math.abs(n.y)>Math.abs(n.z)?1:2),sg=n.getComponent(a)>0?1:-1,ua=a===1?0:a===0?2:0,va=a===1?2:1;   // which side of which box
     return {box,a,sg,ua,va,c:sg>0?box.max.getComponent(a):box.min.getComponent(a)}}
   function tile(F,iu,iv){const key=F.a+'|'+F.sg+'|'+F.c.toFixed(3)+'|'+F.box.min.getComponent(F.ua).toFixed(2)+'|'+F.box.min.getComponent(F.va).toFixed(2)+'|'+iu+'|'+iv;let T=tiles.get(key);if(T)return T;
@@ -1958,7 +2081,7 @@ let bTick=0;
 function stepBlood(dt){bTick++;let any=false;camera.getWorldPosition(_bc);for(let h=0;h<2;h++)me.arms[h].hand.getWorldPosition(_bh[h]);
   for(let i=0;i<BLN;i++){if(bL[i]<=0)continue;any=true;bL[i]-=dt;bV[i*3+1]-=9.8*dt;bP[i*3]+=bV[i*3]*dt;bP[i*3+1]+=bV[i*3+1]*dt;bP[i*3+2]+=bV[i*3+2]*dt;_p4.set(bP[i*3],bP[i*3+1],bP[i*3+2]);
     for(let h=0;h<2;h++)if(_p4.distanceToSquared(_bh[h])<0.0064){handSplat(h,_p4,bS[i]);bL[i]=-1;break}if(bL[i]<0){bL[i]=0;bld.setMatrixAt(i,Z0);continue}   // on your hands
-    let hit=false,onGround=false,gBox=PAINT.GROUND;if(_p4.y<0.004&&(Math.abs(_p4.x)<29.6&&_p4.z>-1.4&&_p4.z<57.4||LAB.inside(_p4)&&(gBox=floorUnder(_p4)||LAB.floor))){_p4.y=0;_n4.set(0,1,0);hit=true;onGround=true}   // the lobby floor: no need to ask the walls
+    let hit=false,onGround=false,gBox=PAINT.GROUND;if(_p4.y<0.004&&(Math.abs(_p4.x)<29.6&&_p4.z>-1.4+OUTZ&&_p4.z<57.4+OUTZ||LAB.inside(_p4)&&(gBox=floorUnder(_p4)||LAB.floor))){_p4.y=0;_n4.set(0,1,0);hit=true;onGround=true}   // the lobby floor: no need to ask the walls
     else{const vx=bV[i*3],vy=bV[i*3+1],vz=bV[i*3+2],spd=Math.sqrt(vx*vx+vy*vy+vz*vz),ns=spd>2?Math.min(6,Math.ceil(spd*dt/0.06)):((i+bTick)%2===0?1:0);   // fast drops check along their whole path, so they can't fly through a thin wall
       for(let k=1;k<=ns&&!hit;k++){const f=1-k/ns,q=_p4.clone().set(_p4.x-vx*dt*f,_p4.y-vy*dt*f,_p4.z-vz*dt*f);_n4.set(0,0,0);HIT=null;if(pushOut(q,0.012,_n4,0)&&_n4.lengthSq()>0){_n4.normalize();_p4.copy(q);hit=true}}}
     if(hit||bL[i]<=0){if(hit){const vx=bV[i*3],vy=bV[i*3+1],vz=bV[i*3+2],vn=-(vx*_n4.x+vy*_n4.y+vz*_n4.z),vt=Math.sqrt(Math.max(0,vx*vx+vy*vy+vz*vz-vn*vn)),sz=bS[i],art=!!bA[i];   // what it leaves depends on how it hit
@@ -3221,6 +3344,8 @@ const VFX=(()=>{const glowTex=(()=>{const c=document.createElement('canvas');c.w
     for(let i=0;i<N;i++){const k=i*0.37;pos[i*3]=base[i*3]+Math.sin(t*0.13+k)*0.6;pos[i*3+1]=base[i*3+1]+Math.sin(t*0.21+k*1.7)*0.35;pos[i*3+2]=base[i*3+2]+Math.cos(t*0.11+k*0.9)*0.6}pg.attributes.position.needsUpdate=true}
   return {step}})();
 LAB.finish();
+await window.__LY?.(0.95);
+if(!gateOn)startNet();   // online play, once everything is built
 /* ---------- The white room: on the GitHub site you play as your Meta username, so the first time you wait here until you've linked it ---------- */
 const GATE=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6,BZ=-0.85,BY=0.95;sc.background=new THREE.Color(0xffffff);
   sc.add(new THREE.HemisphereLight(0xffffff,0xececec,2.7));const sun=new THREE.DirectionalLight(0xffffff,0.6);sun.position.set(1.5,4,2.5);sc.add(sun);
@@ -3276,6 +3401,7 @@ renderer.setAnimationLoop((t,frame)=>{
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
   renderer.render(scene,camera);
 });
+window.__gameReady?.(async s=>{initAudio();try{await renderer.xr.setSession(s)}catch(e){console.warn(e)}});   // a headset waiting in VR on the loading screen: the game takes it over
 }
 </script>
 </body>
