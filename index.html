@@ -90,7 +90,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1
 </div>
 </div>
 <script>
-window.GRULLA_META={org:'1531551773373202',worker:'https://wild-wood-f27a.matthewmrzv7.workers.dev',home:'https://grullavr.github.io/'};   // linking a Meta account: the Meta developer team's ID, the little name server, and the page Meta sends players back to
+window.GRULLA_META={required:false,org:'1531551773373202',worker:'https://wild-wood-f27a.matthewmrzv7.workers.dev',home:'https://grullavr.github.io/'};   // linking a Meta account. required: true sends new players to Meta and keeps them in the white room until linked; false (until Meta lets every account link) lets everyone in with a random name, and the META key links. Then the Meta developer team's ID, the little name server, and the page Meta sends players back to
 /* ---------- The loading screen: shown at once, while the game itself loads; it all moves by itself, so it keeps moving even when the page is busy ---------- */
 (()=>{const ld=document.getElementById('ld'),ape=document.getElementById('ldape'),bar=document.getElementById('ldbar'),tx=document.getElementById('ldtx'),ti=document.getElementById('ldti'),fx=document.getElementById('ldfx'),tl=document.getElementById('ldt');
   const FONT={"A":[14,17,17,17,31,17,17],"B":[30,17,17,30,17,17,30],"C":[14,17,16,16,16,17,14],"D":[28,18,17,17,17,18,28],"E":[31,16,16,30,16,16,31],"F":[31,16,16,30,16,16,16],"G":[14,17,16,23,17,17,15],"H":[17,17,17,31,17,17,17],"I":[14,4,4,4,4,4,14],"J":[7,2,2,2,2,18,12],"K":[17,18,20,24,20,18,17],"L":[16,16,16,16,16,16,31],"M":[17,27,21,21,17,17,17],"N":[17,17,25,21,19,17,17],"O":[14,17,17,17,17,17,14],"P":[30,17,17,30,16,16,16],"Q":[14,17,17,17,21,18,13],"R":[30,17,17,30,20,18,17],"S":[15,16,16,14,1,1,30],"T":[31,4,4,4,4,4,4],"U":[17,17,17,17,17,17,14],"V":[17,17,17,17,17,10,4],"W":[17,17,17,21,21,21,10],"X":[17,17,10,4,10,17,17],"Y":[17,17,17,10,4,4,4],"Z":[31,1,2,4,8,16,31],"0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],"3":[31,2,4,2,1,17,14],"4":[2,6,10,18,31,2,2],"5":[31,16,30,1,1,17,14],"6":[6,8,16,30,17,17,14],"7":[31,1,2,4,8,8,8],"8":[14,17,17,14,17,17,14],"9":[14,17,17,15,1,2,12],".":[0,0,0,0,0,12,12],",":[0,0,0,0,12,4,8],"!":[4,4,4,4,4,0,4],"-":[0,0,0,31,0,0,0]},t0=performance.now();
@@ -107,7 +107,7 @@ window.GRULLA_META={org:'1531551773373202',worker:'https://wild-wood-f27a.matthe
   const tips=document.createElement('div');tips.className='tips';tips.style.height=7*P+'px';
   ['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 5 LETTERS','IT KNOWS YOU ARE HERE'].forEach((t,i)=>{const c=word(t,i===3?'#b0101a':'#4fa36c');c.className='tip';c.style.setProperty('--d',(i*3)+'s');tips.appendChild(c)});tx.appendChild(tips);
   const M=window.GRULLA_META||{};let linked='',tried=0;try{linked=localStorage.getItem('grulla-meta')||'';tried=+(localStorage.getItem('grulla-meta-try')||0)}catch(e){}
-  if(location.hostname==='grullavr.github.io'&&M.org&&!linked&&location.hash.length<16&&Date.now()-tried>3600e3){   // a new player: straight to Meta's page to say yes (only once an hour, so nobody bounces back and forth)
+  if(location.hostname==='grullavr.github.io'&&M.org&&M.required!==false&&!linked&&location.hash.length<16&&Date.now()-tried>3600e3){   // a new player: straight to Meta's page to say yes (only once an hour, so nobody bounces back and forth)
     tips.textContent='';const m=word('TAKING YOU TO META FOR YOUR NAME','#8dffb0');tips.appendChild(m);
     setTimeout(()=>{try{localStorage.setItem('grulla-meta-try',String(Date.now()))}catch(e){}location.href='https://auth.oculus.com/sso/?'+new URLSearchParams({redirect_uri:M.home,organization_id:M.org})},1600)}
   const C=Math.ceil(innerWidth/(8*S)),R=Math.ceil(innerHeight/(8*S));tl.style.gridTemplateColumns=`repeat(${C},1fr)`;tl.style.gridTemplateRows=`repeat(${R},1fr)`;
@@ -763,9 +763,12 @@ function armIK(arm,sh,hand,side,fwd,yaw,L=0.34,q=null){           // two-bone ar
   const k1=arm.k1||0.5,L1=2*L*k1,L2=2*L-L1;let a0,h0;   // the upper arm L1 long, the forearm L2 (the same length unless the model says otherwise)
   if(dist>=L1+L2){a0=dist*k1;h0=0}else{a0=Math.min(L1,Math.max(-L1,(dist*dist+L1*L1-L2*L2)/(2*dist)));h0=Math.sqrt(Math.max(0,L1*L1-a0*a0))}
   _e.copy(sh).addScaledVector(d,a0).addScaledVector(_bd,h0);   // past full reach the arm stretches straight
-  placeSeg(arm.up,sh,_e,arm.roll?_bd:null);placeSeg(arm.fo,_e,H,arm.roll?_bd:null);arm.el.position.copy(_e);arm.sh.position.copy(sh);arm.hand.position.copy(H);if(q)arm.hand.quaternion.copy(q);   // the hand turns with your controller
+  placeSeg(arm.up,sh,_e,arm.roll?_bd:null);placeSeg(arm.fo,_e,H,arm.roll?_bd:null);if(arm.k){arm.up.scale.x=arm.up.scale.z=arm.fo.scale.x=arm.fo.scale.z=arm.k}   // a player's slimmer arms: thinner, same length
+  arm.el.position.copy(_e);arm.sh.position.copy(sh);arm.hand.position.copy(H);if(q)arm.hand.quaternion.copy(q);   // the hand turns with your controller
   else arm.hand.quaternion.setFromEuler(_eh.set(0,yaw+Math.PI,0)).multiply(_cq2.setFromAxisAngle(_ZA,arm.hand.userData.side*Math.PI/2));   // no controller: palm down, fingers ahead
 }
+const PLAYER_ARM=1/1.15;   // players' arms and hands are 1.15 times smaller than the model's (the monsters keep theirs)
+function slimArms(G){G.arms.forEach(a=>{a.k=PLAYER_ARM;a.el.scale.multiplyScalar(PLAYER_ARM);a.sh.scale.multiplyScalar(PLAYER_ARM);a.hand.scale.multiplyScalar(PLAYER_ARM)});return G}
 function poseGorilla(G,head,yaw,pitch,hl,hr,fp=false,ql=null,qr=null){     // yaw: the way the gorilla faces (its front is +z); fp: first-person arms
   G.body.position.copy(head);G.body.rotation.set(0,yaw,0);
   const fwd=V(Math.sin(yaw),0,Math.cos(yaw)),left=V(Math.cos(yaw),0,-Math.sin(yaw));
@@ -779,7 +782,8 @@ const lv=n=>Math.min(10,Math.max(1,Math.round(n))),toLv=c=>[c>>16&255,c>>8&255,c
 const cleanName=s=>String(s??'').toUpperCase().replace(/[^A-Z0-9_.-]/g,'').slice(0,20);   // letters, numbers and _ . - (a Meta username can have those), 20 at most; typing on the computer still stops at 12
 const META_LINK=window.GRULLA_META||{org:'',worker:'',home:'https://grullavr.github.io/'};   // linking your Meta account makes your Meta username your name. org: the Meta developer team's ID. Only works on the GitHub site, the page Meta was told about
 const META_REQ=location.hostname==='grullavr.github.io'&&!!META_LINK.org;   // on the GitHub site you play as your Meta username, and only that
-let gateOn=false;try{gateOn=META_REQ&&!localStorage.getItem('grulla-meta')}catch(e){gateOn=META_REQ}   // not linked yet: you start in the white room
+const META_GATE=META_REQ&&META_LINK.required!==false;   // linking required to play (see window.GRULLA_META)
+let gateOn=false;try{gateOn=META_GATE&&!localStorage.getItem('grulla-meta')}catch(e){gateOn=META_GATE}   // not linked yet: you start in the white room
 const metaBack=(()=>{const h=location.hash.slice(1);if(h.length<16)return null;let j=null;   // back from Meta's page: the address ends in # and Meta's answer
   try{let s=decodeURIComponent(h).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';j=JSON.parse(atob(s))}catch(e){try{const p=new URLSearchParams(h);if(p.get('code')||p.get('error'))j=Object.fromEntries(p)}catch(e2){}}
   if(!j||typeof j!=='object'||!(j.code||j.error))return null;history.replaceState(null,'',location.pathname+location.search);return j})();   // tidy the address so it isn't read as a server code
@@ -788,7 +792,7 @@ try{const s=(localStorage.getItem('grulla-rgb')||'').split(',').map(Number),old=
   if(s.length===3&&s.every(v=>v>=1&&v<=10))myRGB=s.map(lv);else if(FURS.includes(old))myRGB=toLv(old);myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
 if(!myName)myName='GRULLA'+Math.floor(100+Math.random()*900);
 let myColor=rgbHex(myRGB);
-const me=makeGorilla(myColor);me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
+const me=slimArms(makeGorilla(myColor));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
 const hands=[0,1].map(()=>{
   return {last:V(),off:V(),n:V(0,1,0),imp:0,tapT:0,wallT:0,pull:0,prevOff:V(),was:false,coll:false,active:false,reset:true,grip:null,src:null,ray:null,pcDown:false}});
 for(let i=0;i<2;i++){const ray=renderer.xr.getController(i);rig.add(ray);   // each controller's pointing direction turns its hand
@@ -931,7 +935,7 @@ drawBoards();lbLoad();setInterval(()=>{if(!RUN.on)lbLoad()},60000);
 let ghostG=null;const _g1=V(),_g2=V(),_g3=V();
 function loadGhost(m){try{const g=JSON.parse(LS('grulla-'+CV+'-ghost-'+m)||'null');return g&&Array.isArray(g.d)&&g.d.length>=22&&g.d.length%11===0&&g.d.every(x=>typeof x==='number'&&isFinite(x))?g:null}catch(e){return null}}
 function showGhost(m){RUN.ghost=loadGhost(m);RUN.gi=0;RUN.ghostT=0;if(!RUN.ghost){if(ghostG)ghostG.root.visible=false;return}
-  if(!ghostG||ghostG.col!==myColor){if(ghostG)scene.remove(ghostG.root);ghostG=makeGorilla(myColor);ghostG.col=myColor;
+  if(!ghostG||ghostG.col!==myColor){if(ghostG)scene.remove(ghostG.root);ghostG=slimArms(makeGorilla(myColor));ghostG.col=myColor;
     const gm=x=>{const c=x.clone();c.transparent=true;c.opacity=0.5;c.depthWrite=false;if(c.emissive)c.emissive.setHex(myColor).multiplyScalar(0.45);return c};   // see-through, glowing a little
     ghostG.root.traverse(o=>{if(o.isMesh&&o.userData.hull)o.visible=false;else if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(gm):gm(o.material);o.castShadow=false}});scene.add(ghostG.root)}
   ghostG.root.visible=true;playGhost(0)}
@@ -1200,7 +1204,7 @@ function onPose(id,d){                                  // what another player s
   if(!d||typeof d!=='object'||typeof id!=='string')return;const v=[].concat(d.h,d.l,d.r,d.y,d.p);
   if(v.length!==11||v.some(x=>typeof x!=='number'||!isFinite(x)||Math.abs(x)>1e4))return;
   const col=Number.isInteger(d.c)&&d.c>=0&&d.c<=0xffffff?d.c:FURS[0];
-  let o=others.get(id);if(!o){const G=makeGorilla();G.root.traverse(m=>m.layers.enable(5));scene.add(G.root);o=Object.assign(G,{t:null,seen:0,h:V(),l:V(),r:V(),yaw:0,pitch:0,init:false,nm:null,tag:null});others.set(id,o);net.voiceSync?.()}
+  let o=others.get(id);if(!o){const G=slimArms(makeGorilla());G.root.traverse(m=>m.layers.enable(5));scene.add(G.root);o=Object.assign(G,{t:null,seen:0,h:V(),l:V(),r:V(),yaw:0,pitch:0,init:false,nm:null,tag:null});others.set(id,o);net.voiceSync?.()}
   o.t=d;o.tm=typeof d.m==='number'&&d.m>=0&&d.m<=1?d.m:0;o.tq=[qv(d.lq),qv(d.rq)];o.tf=[fv(d.lf),fv(d.rf)];o.setColor(col);nameTag(o,cleanName(d.n)||'MONKE');o.root.visible=d.v===1;o.seen=performance.now()}   // computer players are invisible spectators
 function myPose(){const {hw,yaw,pitch}=camPose(),r=x=>Math.round(x*1000)/1000,a=p=>[r(p.x),r(p.y),r(p.z)];
   const q4=q=>q?[r(q.x),r(q.y),r(q.z),r(q.w)]:null;
