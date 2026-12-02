@@ -105,7 +105,7 @@ window.GRULLA_META={required:false,org:'1531551773373202',worker:'https://wild-w
   const N=20,blocks=[];for(let i=0;i<N;i++){const b=document.createElement('b'),f=i/N;b.style.setProperty('--d',(i<17?0.35+2.4*f+7*f*f*f:999)+'s');bar.appendChild(b);blocks.push(b)}   // the bar fills, slowing near the end, until the game is ready
   const row=document.createElement('div');row.className='row';row.appendChild(word('LOADING','#8dffb0'));for(let i=0;i<3;i++){const d=word('.','#8dffb0');d.className='dot';d.style.setProperty('--d',(i*0.3)+'s');row.appendChild(d)}tx.appendChild(row);
   const tips=document.createElement('div');tips.className='tips';tips.style.height=7*P+'px';
-  ['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 5 LETTERS','IT KNOWS YOU ARE HERE'].forEach((t,i)=>{const c=word(t,i===3?'#b0101a':'#4fa36c');c.className='tip';c.style.setProperty('--d',(i*3)+'s');tips.appendChild(c)});tx.appendChild(tips);
+  ['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 10 LETTERS','IT KNOWS YOU ARE HERE'].forEach((t,i)=>{const c=word(t,i===3?'#b0101a':'#4fa36c');c.className='tip';c.style.setProperty('--d',(i*3)+'s');tips.appendChild(c)});tx.appendChild(tips);
   const M=window.GRULLA_META||{};let linked='',tried=0;try{linked=localStorage.getItem('grulla-meta')||'';tried=+(localStorage.getItem('grulla-meta-try')||0)}catch(e){}
   if(location.hostname==='grullavr.github.io'&&M.org&&M.required!==false&&!linked&&location.hash.length<16&&Date.now()-tried>3600e3){   // a new player: straight to Meta's page to say yes (only once an hour, so nobody bounces back and forth)
     tips.textContent='';const m=word('TAKING YOU TO META FOR YOUR NAME','#8dffb0');tips.appendChild(m);
@@ -118,7 +118,7 @@ window.GRULLA_META={required:false,org:'1531551773373202',worker:'https://wild-w
     setTimeout(()=>{ld.classList.add('out');setTimeout(()=>ld.remove(),1900)},420)}
   setTimeout(()=>window.loaderDone(),60000);   // never stuck behind it
   /* ---------- On a headset: ENTER VR comes first; this loading screen then comes up inside VR, on a big screen in the dark, while the game builds ---------- */
-  const titleImg=ti.querySelector('img'),apeImg=ape.querySelector('.a64'),TIPS=['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 5 LETTERS','IT KNOWS YOU ARE HERE'];
+  const titleImg=ti.querySelector('img'),apeImg=ape.querySelector('.a64'),TIPS=['SWING YOUR ARMS TO MOVE','PICK A SERVER AT THE COMPUTER','CODES ARE 1 TO 10 LETTERS','IT KNOWS YOU ARE HERE'];
   const VR={s:null,p:0,shown:0,t0:0,ready:false,adopt:null,waiters:[],stop:false};
   const flush=()=>{const w=VR.waiters;VR.waiters=[];w.forEach(r=>r())};
   window.__LY=p=>{if(!VR.s||VR.stop)return;VR.p=Math.max(VR.p,p);return new Promise(r=>{VR.waiters.push(r);setTimeout(r,250)})};   // the game, while it builds: lets a frame of this screen through
@@ -886,7 +886,7 @@ function poseGorilla(G,head,yaw,pitch,hl,hr,fp=false,ql=null,qr=null){     // ya
 }
 
 /* ---------- Player hands ---------- */
-const lv=n=>Math.min(10,Math.max(1,Math.round(n))),toLv=c=>[c>>16&255,c>>8&255,c&255].map(v=>lv(v/25.5)),rgbHex=([r,g,b])=>Math.round(r*25.5)<<16|Math.round(g*25.5)<<8|Math.round(b*25.5);
+const lv=n=>Math.min(9,Math.max(0,Math.round(n))),toLv=c=>[c>>16&255,c>>8&255,c&255].map(v=>lv(v*9/255)),rgbHex=([r,g,b])=>Math.round(r*255/9)<<16|Math.round(g*255/9)<<8|Math.round(b*255/9);   // a colour as red, green and blue levels 0-9
 const cleanName=s=>String(s??'').toUpperCase().replace(/[^A-Z0-9_.-]/g,'').slice(0,20);   // letters, numbers and _ . - (a Meta username can have those), 20 at most; typing on the computer still stops at 12
 const META_LINK=window.GRULLA_META||{org:'',worker:'',home:'https://grullavr.github.io/'};   // linking your Meta account makes your Meta username your name. org: the Meta developer team's ID. Only works on the GitHub site, the page Meta was told about
 const META_REQ=location.hostname==='grullavr.github.io'&&!!META_LINK.org;   // on the GitHub site you play as your Meta username, and only that
@@ -895,10 +895,11 @@ let gateOn=false;try{gateOn=META_GATE&&!localStorage.getItem('grulla-meta')}catc
 const metaBack=(()=>{const h=location.hash.slice(1);if(h.length<16)return null;let j=null;   // back from Meta's page: the address ends in # and Meta's answer
   try{let s=decodeURIComponent(h).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';j=JSON.parse(atob(s))}catch(e){try{const p=new URLSearchParams(h);if(p.get('code')||p.get('error'))j=Object.fromEntries(p)}catch(e2){}}
   if(!j||typeof j!=='object'||!(j.code||j.error))return null;history.replaceState(null,'',location.pathname+location.search);return j})();   // tidy the address so it isn't read as a server code
-let myRGB=toLv(FURS[0]),myName='';                            // your colour as red, green and blue levels 1-10, and your name
-try{const s=(localStorage.getItem('grulla-rgb')||'').split(',').map(Number),old=Number(localStorage.getItem('grulla-color'));
-  if(s.length===3&&s.every(v=>v>=1&&v<=10))myRGB=s.map(lv);else if(FURS.includes(old))myRGB=toLv(old);myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
-if(!myName)myName='GRULLA'+Math.floor(100+Math.random()*900);
+let myRGB=toLv(FURS[0]),myName='';                            // your colour as red, green and blue levels 0-9, and your name
+try{const s9=(localStorage.getItem('grulla-rgb9')||'').split(',').map(Number),s=(localStorage.getItem('grulla-rgb')||'').split(',').map(Number),old=Number(localStorage.getItem('grulla-color'));
+  if(s9.length===3&&s9.every(v=>Number.isInteger(v)&&v>=0&&v<=9))myRGB=s9;else if(s.length===3&&s.every(v=>v>=1&&v<=10))myRGB=toLv(s.map(v=>Math.round(v*25.5)).reduce((a,v)=>a*256+v,0));else if(FURS.includes(old))myRGB=toLv(old);   // (an older save, levels 1-10, carried over)
+  myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
+if(!myName){myName='GRULLA'+Math.floor(100+Math.random()*900);try{localStorage.setItem('grulla-name',myName)}catch(e){}}   // a random name, kept: the same player keeps the same name
 let myColor=rgbHex(myRGB);
 const me=slimArms(makeGorilla(myColor,PLAYER_Q));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
 const hands=[0,1].map(()=>{
@@ -1242,7 +1243,7 @@ function deskHands(dt,t=performance.now()/1000,sp=Math.hypot(S.vel.x,S.vel.z)){c
 const _eu=new THREE.Euler(),_cq=new THREE.Quaternion();
 function camPose(){const hw=camera.getWorldPosition(V());_eu.setFromQuaternion(camera.getWorldQuaternion(_cq),'YXZ');return {hw,yaw:_eu.y,pitch:_eu.x}}
 function handPos(i,hw){const h=hands[i];return (S.mode==='desktop'||h.active)?h.last:V().copy(hw).add(V(i?0.25:-0.25,-0.9,0))}
-function setMyRGB(v){myRGB=v.map(lv);myColor=rgbHex(myRGB);me.setColor(myColor);try{localStorage.setItem('grulla-rgb',myRGB.join(','))}catch(e){}drawScreen()}
+function setMyRGB(v){myRGB=v.map(lv);myColor=rgbHex(myRGB);me.setColor(myColor);try{localStorage.setItem('grulla-rgb9',myRGB.join(','))}catch(e){}drawScreen();drawKeys()}
 function setMyColor(c){setMyRGB(toLv(c));tap(0.5)}             // the C key
 function setMyName(n){myName=n;try{localStorage.setItem('grulla-name',n)}catch(e){}}
 function drawHands(){const gh=VIEW.mode==='ghost'&&S.mode!=='vr';me.root.visible=!spect&&!gh&&!PDEATH;watch.visible=false;if(spect||gh)return;const {hw,yaw}=camPose();placeWatch(hw);
@@ -1282,7 +1283,7 @@ function spectate(){const list=[...others.values()].filter(o=>o.init&&o.t&&o.t.v
 /* ---------- Multiplayer: servers of up to 10 players; you see everyone in yours ---------- */
 const Q=new URLSearchParams(location.search),CAP=Math.min(10,Math.max(2,Number(Q.get('cap'))||10));   // ?cap= is only for testing
 const others=new Map(),net={kind:null,server:null,send:null,join:null,rooms:null,vrChanged:null,busy:false};
-const codeOk=c=>typeof c==='string'&&/^[A-Z0-9]{1,5}$/.test(c),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const codeOk=c=>typeof c==='string'&&/^[A-Z0-9]{1,10}$/.test(c),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<5;i++)s+=A[Math.floor(Math.random()*A.length)];return s}
 let chain=Promise.resolve();const serial=f=>(...a)=>{const p=chain.then(()=>f(...a));chain=p.catch(()=>{});return p};   // one server change at a time
 /* ---------- Proximity voice chat: you hear the players in your server from where their heads are, louder the closer they are.
@@ -1419,11 +1420,11 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
       setTimeout(again,300+Math.random()*1500)})}
   net.join=serial(async(code,create)=>{
     if(code===net.server&&(host||(toHost&&toHost.open)))return 'ok';
-    const id=SID(code);
-    if(create){const h=await claim(id);if(h){leave();keep(h,code);return 'ok'}}   // nobody there: you open it
-    const c=await dial(id);if(!c)return create?'error':'none';
-    const r=await hello(c);if(r!=='ok'){try{c.close()}catch(e){}return r}
-    leave();inside(c,code);return 'ok'});
+    const ids=[SID(code),SID(code)+'-b'];   // the server's name, and a spare in case the first is stuck on a player who has gone
+    for(const id of ids){const c=await dial(id);if(!c)continue;   // someone already keeps it: go in
+      const r=await hello(c);if(r==='ok'){leave();inside(c,code);return 'ok'}try{c.close()}catch(e){}if(r==='full')return 'full'}
+    if(create)for(const id of ids){const h=await claim(id);if(h){leave();keep(h,code);return 'ok'}}   // nobody there: you open it, and friends can join you
+    return create?'error':'none'});
   function listLocal(){const now=Date.now(),out=[];for(const [code,r] of dirRooms){if(now-r.t>8000)dirRooms.delete(code);else out.push({code,n:r.n,vr:r.vr})}return out}
   function serveList(p){dir=p;p.on('connection',c=>{watch(c);c.on('data',d=>{if(!d||typeof d!=='object')return;   // you keep the list of servers
       if(d.t==='hb'&&codeOk(d.code)&&Number.isInteger(d.n)&&Number.isInteger(d.vr))dirRooms.set(d.code,{n:Math.min(CAP,Math.max(0,d.n)),vr:Math.min(CAP,Math.max(0,d.vr)),t:Date.now()});
@@ -1451,16 +1452,15 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
   await ensureList();return true}
 
 /* ---------- The computer: a simple lab terminal. A row of fur colours, a keyboard, and three big buttons: NAME, CODE (join a server by its code) and RANDOM (join any open server) ---------- */
-const KS=0.085,KH=0.028,KBASE=0.012,ROWS=6,KW=15,KU=136,KB={u0:-ROWS/2*KS,u1:ROWS/2*KS,v0:-KW/2*KS,v1:KW/2*KS,y:PC.top+KBASE+KH},KEYS=[];   // 8.5 cm keys, 15 across, like a real keyboard: rows run away from you, keys left to right
-[[...FURS.map((col,i)=>({id:'C'+i,w:KW/FURS.length,col}))],   // the top row: fur colours, where the function keys would be
- [{id:'ESC',dec:1,mod:1},...'1234567890'.split('').map(id=>({id})),{id:'-',dec:1},{id:'=',dec:1},{id:'DEL',w:2,mod:1}],
+const KS=0.085,KH=0.028,KBASE=0.012,ROWS=5,KW=15,KU=136,KB={u0:-ROWS/2*KS,u1:ROWS/2*KS,v0:-KW/2*KS,v1:KW/2*KS,y:PC.top+KBASE+KH},KEYS=[];   // 8.5 cm keys, 15 across, like a real keyboard: rows run away from you, keys left to right
+[[{id:'ESC',dec:1,mod:1},...'1234567890'.split('').map(id=>({id})),{id:'-',dec:1},{id:'=',dec:1},{id:'DEL',w:2,mod:1}],
  [{id:'MIC',w:1.5,mod:1},...'QWERTYUIOP'.split('').map(id=>({id})),{id:'[',dec:1},{id:']',dec:1},{id:'\\',w:1.5,dec:1}],
- [{id:'CAPS',w:1.75,dec:1,mod:1},...'ASDFGHJKL'.split('').map(id=>({id})),{id:';',dec:1},{id:"'",dec:1},{id:'ENTER',w:2.25,mod:1}],
- [{id:'LSHIFT',label:'SHIFT',w:2.25,dec:1,mod:1},...'ZXCVBNM'.split('').map(id=>({id})),{id:',',dec:1},{id:'.',dec:1},{id:'/',dec:1},{id:'RSHIFT',label:'SHIFT',w:2.75,dec:1,mod:1}],
- [{id:'NAME',w:2.5,mode:1},{id:'CODE',w:2.5,mode:1},{id:'SPACE',w:4,dec:1,label:''},{id:'META',w:2,mode:1},{id:'RANDOM',w:4,mode:1}]].forEach((row,r)=>{let c=0;for(const k of row){const w=k.w||1;KEYS.push(Object.assign({},k,{r,c,w}));c+=w}});   // (the grey keys only there to look right do nothing)
+ [{id:'COLOR',w:1.75,mode:1},...'ASDFGHJKL'.split('').map(id=>({id})),{id:';',dec:1},{id:"'",dec:1},{id:'ENTER',w:2.25,mod:1}],
+ [{id:'NAME',w:2.25,mode:1},...'ZXCVBNM'.split('').map(id=>({id})),{id:',',dec:1},{id:'.',dec:1},{id:'/',dec:1},{id:'CODE',w:2.75,mode:1}],
+ [{id:'META',w:3,mode:1},{id:'SPACE',w:7,dec:1,label:''},{id:'RANDOM',w:5,mode:1}]].forEach((row,r)=>{let c=0;for(const k of row){const w=k.w||1;KEYS.push(Object.assign({},k,{r,c,w}));c+=w}});   // (the grey keys only there to look right do nothing)
 {const cs=[[KB.u0,KB.v0],[KB.u0,KB.v1],[KB.u1,KB.v0],[KB.u1,KB.v1]].map(([u,v])=>pcW(u,v)),xs=cs.map(p=>p[0]),zs=cs.map(p=>p[1]);addCol({min:V(Math.min(...xs),PC.top,Math.min(...zs)),max:V(Math.max(...xs),KB.y,Math.max(...zs))})}   // your hands rest on the key tops
 function keyAt(x,z){const [u,v]=pcL(x,z);if(u<KB.u0||u>KB.u1||v<KB.v0||v>KB.v1)return null;const r=Math.min(ROWS-1,Math.floor((KB.u1-u)/KS)),c=(v-KB.v0)/KS;return KEYS.find(k=>k.r===r&&c>=k.c&&c<k.c+k.w)||null}
-const KSIDE=k=>k.col!=null?877+FURS.indexOf(k.col)*155:k.mod||k.mode?600:200;   // where on the picture each key's sides take their colour from
+const KSIDE=k=>k.mod||k.mode?600:200;   // where on the picture each key's sides take their colour from
 const kcv=document.createElement('canvas');kcv.width=2048;kcv.height=1024;const ktx=new THREE.CanvasTexture(kcv);ktx.colorSpace=THREE.SRGBColorSpace;ktx.anisotropy=8;
 const CAP_GEO=(w,d)=>{const r=0.009,sh=new THREE.Shape(),x0=-w/2,z0=-d/2;sh.moveTo(x0+r,z0);sh.lineTo(-x0-r,z0);sh.quadraticCurveTo(-x0,z0,-x0,z0+r);sh.lineTo(-x0,-z0-r);sh.quadraticCurveTo(-x0,-z0,-x0-r,-z0);sh.lineTo(x0+r,-z0);sh.quadraticCurveTo(x0,-z0,x0,-z0-r);sh.lineTo(x0,z0+r);sh.quadraticCurveTo(x0,z0,x0+r,z0);   // a key cap: rounded corners, a soft bevel round the top
   const g=new THREE.ExtrudeGeometry(sh,{depth:KH-0.008,bevelEnabled:true,bevelThickness:0.004,bevelSize:0.003,bevelSegments:3,curveSegments:4});g.rotateX(-Math.PI/2);g.translate(0,0.004,0);
@@ -1478,38 +1478,53 @@ kbd.position.set(PC.x,0,PC.z);kbd.rotation.y=PC_RY;kbd.castShadow=false;scene.ad
   const pl=new THREE.Mesh(new THREE.PlaneGeometry(KB.u1-KB.u0+0.004,KB.v1-KB.v0+0.004).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x3a3733,roughness:0.8}));pl.position.set(PC.x,PC.top+KBASE+0.0085,PC.z);pl.rotation.y=PC_RY;scene.add(pl)}   // dark between the keys
 const scv=document.createElement('canvas');scv.width=1024;scv.height=614;const stx=new THREE.CanvasTexture(scv);stx.colorSpace=THREE.SRGBColorSpace;stx.anisotropy=4;
 const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.3,0.78),new THREE.MeshBasicMaterial({map:stx}));scr.geometry.rotateY(-Math.PI/2);{const [x,z]=pcW(0.357,0);scr.position.set(x,1.0,z)}scr.rotation.y=PC_RY;scene.add(scr);   // faces you
-const PCS={mode:'NAME',buf:'',msg:'',hover:null,lit:null,count:-1,prevName:myName};
-const SHIFTED={1:'!',2:'@',3:'#',4:'$',5:'%',6:'^',7:'&',8:'*',9:'(',0:')','-':'_','=':'+','[':'{',']':'}','\\':'|',';':':',"'":'"',',':'<','.':'>','/':'?'},KLAB={DEL:'BACKSPACE',CAPS:'CAPS LOCK',ESC:'ESC'};
+const PCS={mode:'NAME',buf:'',msg:'',hover:null,lit:null,count:-1,prevName:myName,sel:0};
+const SHIFTED={1:'!',2:'@',3:'#',4:'$',5:'%',6:'^',7:'&',8:'*',9:'(',0:')','-':'_','=':'+','[':'{',']':'}','\\':'|',';':':',"'":'"',',':'<','.':'>','/':'?'},KLAB={DEL:'BACKSPACE',ESC:'ESC'};
 function drawKeys(){const g=kcv.getContext('2d'),U=KU,INK='#2b2926';g.fillStyle='#3a3733';g.fillRect(0,0,2048,1024);   // the key tops, one picture: cream letters, grey-beige keys round them, like an old office keyboard
-  g.fillStyle='#d6cebb';g.fillRect(0,816,400,208);g.fillStyle='#958e80';g.fillRect(400,816,400,208);FURS.forEach((c,i)=>{g.fillStyle='#'+c.toString(16).padStart(6,'0');g.fillRect(800+i*155,816,155,208)});   // the colours of the keys' sides
+  g.fillStyle='#d6cebb';g.fillRect(0,816,400,208);g.fillStyle='#958e80';g.fillRect(400,816,400,208);   // the colours of the keys' sides
   const led=(x,y,on,col)=>{g.fillStyle=on?col:'#5c574e';g.fillRect(x,y,22,9);if(on){g.fillStyle=col.replace(')',',0.3)').replace('rgb','rgba');g.fillRect(x-6,y-6,34,21)}};   // a little light set in the key
   for(const k of KEYS){const x=k.c*U,y=k.r*U,w=k.w*U,h=U,cx=x+w/2,cy=y+h/2,hot=k.id===PCS.lit,hov=k.id===PCS.hover,dark=k.mod||k.mode;
-    g.fillStyle=k.col!=null?'#'+k.col.toString(16).padStart(6,'0'):dark?'#a29b8d':'#e5dfcf';g.fillRect(x,y,w,h);
+    g.fillStyle=dark?'#a29b8d':'#e5dfcf';g.fillRect(x,y,w,h);
     const gr=g.createLinearGradient(0,y+18,0,y+h-18);gr.addColorStop(0,'rgba(0,0,0,0.13)');gr.addColorStop(0.35,'rgba(0,0,0,0.03)');gr.addColorStop(1,'rgba(255,255,255,0.12)');g.fillStyle=gr;g.fillRect(x,y,w,h);   // the dish in its top: shaded at the far edge, catching light at the near one
     if(hot){g.fillStyle='rgba(0,0,0,0.2)';g.fillRect(x,y,w,h)}else if(hov){g.fillStyle='rgba(255,255,255,0.25)';g.fillRect(x,y,w,h)}
-    if(k.col!=null){if(k.col===myColor||rgbHex(toLv(k.col))===myColor){g.strokeStyle='rgba(255,248,220,0.95)';g.lineWidth=6;g.strokeRect(x+30,y+30,w-60,h-60)}continue}   // a fur colour: press it to wear it; the one you have on is ringed
     const sh=SHIFTED[k.id];
     if(k.id.length===1&&!sh)pxText(g,k.id,cx,cy,44,INK,'center');   // a letter
     else if(sh){pxText(g,sh,cx,cy-21,28,INK,'center');pxText(g,k.id,cx,cy+19,34,INK,'center')}   // numbers and marks: the shifted one above
-    else if(k.mode){pxText(g,k.id,cx,cy+6,30,INK,'center',w-50);if(k.id==='META')led(x+w-52,y+30,metaLinked(),'rgb(120,180,255)');else if(k.id!=='RANDOM')led(x+w-52,y+30,PCS.mode===k.id,'rgb(120,255,150)')}   // META's light: blue while your name is your Meta username   // NAME / CODE / RANDOM, a light on the one you're typing
+    else if(k.mode){pxText(g,k.id,cx,cy+6,30,INK,'center',w-50);if(k.id==='META')led(x+w-52,y+30,metaLinked(),'rgb(120,180,255)');else if(k.id==='COLOR')led(x+w-52,y+30,true,'rgb('+[myColor>>16&255,myColor>>8&255,myColor&255]+')');else if(k.id!=='RANDOM')led(x+w-52,y+30,PCS.mode===k.id,'rgb(120,255,150)')}   // META's light: blue while your name is your Meta username   // NAME / CODE / RANDOM, a light on the one you're typing
     else if(k.label!==''){pxText(g,k.label||KLAB[k.id]||k.id,x+32,y+h-38,21,INK,'left',w-60);
       if(k.id==='MIC')led(x+32,y+30,true,VOICE.muted?'rgb(255,90,70)':'rgb(120,255,150)')}}   // the others: a small word in the corner, like a real keyboard's; the mic's light shows red when it's off
   ktx.needsUpdate=true}
 function pushKey(id){const i=KEYS.findIndex(k=>k.id===id);if(i<0)return;const [s,n]=keyVerts[i],p=kbd.geometry.attributes.position,move=dy=>{for(let j=s;j<s+n;j++)p.setY(j,p.getY(j)+dy);p.needsUpdate=true};
   move(-0.01);setTimeout(()=>move(0.01),150)}                    // the key dips when pressed
-function drawScreen(){const g=scv.getContext('2d'),T=(t,x,y,c='#8dffb0',n=44,al='left')=>pxText(g,t,x,y+n*0.42,Math.round(n*0.7),c,al,1024-x-24),blink=Math.floor(performance.now()/500)%2;   // an old green screen
-  g.fillStyle='#051109';g.fillRect(0,0,1024,614);
-  T('GRULLA BIOLABS  TERMINAL 03',40,28,'#4fa36c',34);{const vt=voiceText();if(vt)pxText(g,vt,984,28+34*0.42,24,VOICE.muted||MIC.denied?'#ffb347':'#4fa36c','right',400)}g.fillStyle='#1f4a2c';g.fillRect(40,78,944,3);
-  const row=(lab,val,y,on)=>{T((on?'> ':'  ')+lab,40,y,on?'#e4ffec':'#8dffb0',46);T(val,330,y,on?'#e4ffec':'#8dffb0',46)};
-  row('NAME',myName+(PCS.mode==='NAME'&&blink?'_':''),110,PCS.mode==='NAME');
-  T('  COLOUR',40,186,'#8dffb0',46);g.fillStyle='#'+myColor.toString(16).padStart(6,'0');g.fillRect(330,190,160,44);g.strokeStyle='#8dffb0';g.lineWidth=3;g.strokeRect(330,190,160,44);
-  row('SERVER',net.server?net.server+`   ${others.size+1}/${CAP}`:net.denied?'OFFLINE':'CONNECTING...',262,false);
-  row('CODE',(PCS.buf+'_____').slice(0,5)+(PCS.mode==='CODE'&&blink?' _':''),338,PCS.mode==='CODE');
-  g.fillStyle='#1f4a2c';g.fillRect(40,412,944,3);
-  T(PCS.mode==='NAME'?(META_REQ?'YOUR NAME IS YOUR META USERNAME. PRESS A COLOUR TO WEAR IT.':'TYPE YOUR NAME. PRESS A COLOUR TO WEAR IT.'):'TYPE A SERVER CODE, THEN ENTER.',40,424,'#4fa36c',30);T('RANDOM = JOIN ANY OPEN SERVER',40,462,'#4fa36c',30);T(META_REQ?'META = UPDATE YOUR META USERNAME':'META = USE YOUR META USERNAME',40,500,'#4fa36c',30);
-  if(PCS.msg)T(PCS.msg,40,548,'#ffe08a',34);
-  for(let y=0;y<614;y+=4){g.fillStyle='rgba(0,0,0,0.22)';g.fillRect(0,y,1024,2)}   // scan lines
-  const vg=g.createRadialGradient(512,307,200,512,307,640);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.55)');g.fillStyle=vg;g.fillRect(0,0,1024,614);   // darker at the curved edges
+function drawScreen(){const g=scv.getContext('2d'),blink=Math.floor(performance.now()/500)%2,W=1024,H=614,hex=c=>'#'+c.toString(16).padStart(6,'0');   // a neat black screen with bright colours: green, yellow, orange, red and white
+  const GR='#39ff7a',YE='#ffe14d',OR='#ff9a1f',RE='#ff4d4d',WH='#ffffff',DIM='#8a8a8a',LINE='#262626';
+  const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)},hr=y=>box(32,y,960,2,LINE);
+  box(0,0,W,H,'#050505');
+  T(PCS.mode==='COLOR'?'YOUR COLOR':'GRULLA LAB COMPUTER',40,44,WH,30);
+  const vt=voiceText();if(vt)T(vt,984,44,VOICE.muted||MIC.denied?OR:GR,20,'right',400);   // the mic: green on, orange off
+  box(32,74,960,3,GR);
+  const [r,gg,b]=myRGB;
+  if(PCS.mode==='COLOR'){   // the colour screen: red, green and blue, each 0 to 9
+    box(48,104,300,300,hex(myColor));ring(48,104,300,300,WH,4);T('R'+r+' G'+gg+' B'+b,198,432,WH,30,'center');
+    [['R','RED',RE],['G','GREEN',GR],['B','BLUE','#4da3ff']].forEach(([k,name,col],i)=>{const y=100+i*112,on=PCS.sel===i,v=myRGB[i];
+      if(on)ring(380,y,612,100,col,3);T((on?'> ':'  ')+name,396,y+28,col,26);T(String(v),972,y+52,col,60,'right');
+      for(let j=0;j<10;j++){const x=420+j*44;if(j<=v)box(x,y+50,36,36,col);else ring(x,y+50,36,36,col,2);T(String(j),x+18,y+68,j<=v?'#050505':col,18,'center')}});
+    hr(462);T('PRESS R, G OR B TO PICK ONE. PRESS 0 TO 9 TO SET IT.',40,492,WH,24,'left',944);T('ENTER OR COLOR WHEN YOU ARE DONE',40,524,YE,24,'left',944)}
+  else{
+    const row=(lab,col,y,on)=>{T((on?'> ':'  ')+lab,40,y,on?col:col,34);if(on)box(32,y-26,6,52,col)};   // one line each: a coloured label, then its value
+    row('NAME',GR,124,PCS.mode==='NAME');T(myName+(PCS.mode==='NAME'&&blink&&!META_REQ?'_':''),300,124,WH,40,'left',560);if(metaLinked())T('META',984,124,'#4da3ff',20,'right');
+    hr(162);
+    row('COLOR',OR,198,false);box(300,176,44,44,hex(myColor));ring(300,176,44,44,WH,3);T('R'+r+' G'+gg+' B'+b,366,198,WH,30);T('PRESS COLOR TO CHANGE',984,198,OR,20,'right');
+    hr(236);
+    row('SERVER',YE,272,false);T(net.server||(net.denied?'OFFLINE':'CONNECTING...'),300,272,WH,36,'left',440);if(net.server)T(`${others.size+1}/${CAP} PLAYERS`,984,272,YE,22,'right');
+    hr(310);
+    row('CODE',RE,352,PCS.mode==='CODE');   // the code you're typing: ten boxes
+    for(let j=0;j<10;j++){const x=300+j*48,ch=PCS.buf[j]||'',cur=PCS.mode==='CODE'&&j===PCS.buf.length&&blink;ring(x,326,40,52,ch?WH:PCS.mode==='CODE'?RE:'#3a3a3a',2);if(ch)T(ch,x+20,352,WH,28,'center');else if(cur)box(x+10,366,20,4,RE)}
+    hr(400);
+    T(PCS.mode==='CODE'?'TYPE ANY CODE, 1 TO 10 LETTERS OR NUMBERS, THEN ENTER':META_REQ?'YOUR NAME IS YOUR META USERNAME':'TYPE YOUR NAME, THEN ENTER',40,428,WH,22,'left',944);
+    T(PCS.mode==='CODE'?'NOBODY THERE YET? YOU OPEN IT AND FRIENDS CAN JOIN':'CODE: JOIN ANY SERVER BY ITS CODE',40,462,PCS.mode==='CODE'?RE:DIM,22,'left',944);
+    T('RANDOM: A SERVER WITH PLAYERS',40,496,YE,22);T('META: YOUR META NAME',984,496,'#4da3ff',22,'right')}
+  if(PCS.msg){ring(32,540,960,56,YE,3);T(PCS.msg,512,568,YE,26,'center',920)}   // the latest news
   stx.needsUpdate=true}
 function nameDone(){if(!myName)setMyName(PCS.prevName||'MONKE');PCS.prevName=myName}   // never leave an empty name
 async function goServer(code){if(net.busy)return;net.busy=true;PCS.msg='JOINING '+code+'...';drawScreen();
@@ -1519,16 +1534,21 @@ async function goRandom(){if(net.busy)return;net.busy=true;PCS.msg='FINDING A SE
   const code=net.join&&!net.denied?await joinRandom():null;net.busy=false;PCS.msg=code?'YOU ARE IN '+code:net.denied?NO_ROOM:'NO OTHER SERVER HAS PLAYERS RIGHT NOW';drawScreen()}
 function pcPress(id){tap(0.35);pushKey(id);PCS.lit=id;setTimeout(()=>{if(PCS.lit===id){PCS.lit=null;drawKeys()}},160);
   const key=KEYS.find(k=>k.id===id);
-  if(key&&key.col!=null){setMyColor(key.col);PCS.msg='NEW COLOUR'}
-  else if(id==='MIC'){voiceMute(!VOICE.muted);PCS.msg=VOICE.muted?'MIC OFF: NOBODY HEARS YOU':'MIC ON'}   // mute or unmute your voice                                  // a colour: wear it
+  if(id==='MIC'){voiceMute(!VOICE.muted);PCS.msg=VOICE.muted?'MIC OFF: NOBODY HEARS YOU':'MIC ON'}   // mute or unmute your voice                                  // a colour: wear it
+  else if(id==='COLOR'){if(PCS.mode==='NAME')nameDone();if(PCS.mode==='COLOR'){PCS.mode='NAME';PCS.msg='COLOR SAVED'}else{PCS.mode='COLOR';PCS.sel=0;PCS.msg=''}}   // the colour screen, and back
+  else if(PCS.mode==='COLOR'&&id!=='NAME'&&id!=='CODE'&&id!=='RANDOM'&&id!=='META'){   // red, green, blue: pick one with R, G or B, set it with 0-9
+    if(id==='R'||id==='G'||id==='B')PCS.sel='RGB'.indexOf(id);
+    else if(/^[0-9]$/.test(id)){const v=[...myRGB];v[PCS.sel]=+id;setMyRGB(v);PCS.sel=(PCS.sel+1)%3;PCS.msg=''}
+    else if(id==='DEL')PCS.sel=(PCS.sel+2)%3;
+    else if(id==='ENTER'||id==='ESC'){PCS.mode='NAME';PCS.msg='COLOR SAVED'}}
   else if(id==='NAME'){if(PCS.mode==='NAME')nameDone();PCS.mode='NAME';PCS.msg=''}
   else if(id==='CODE'){if(PCS.mode==='NAME')nameDone();PCS.mode='CODE';PCS.buf='';PCS.msg=''}
   else if(id==='RANDOM'){if(PCS.mode==='NAME')nameDone();goRandom()}
   else if(id==='META'){if(PCS.mode==='NAME')nameDone();metaLink()}   // use your Meta username as your name
   else if(PCS.mode==='CODE'){                                     // a server code: type it and press enter (no code + enter = a random server)
-    if(id==='ENTER'){if(!PCS.buf)goRandom();else if(codeOk(PCS.buf))goServer(PCS.buf);else PCS.msg='A CODE IS 1 TO 5 LETTERS OR NUMBERS'}
+    if(id==='ENTER'){if(!PCS.buf)goRandom();else if(codeOk(PCS.buf))goServer(PCS.buf);else PCS.msg='A CODE IS 1 TO 10 LETTERS OR NUMBERS'}
     else if(id==='DEL')PCS.buf=PCS.buf.slice(0,-1);
-    else if(/^[A-Z0-9]$/.test(id)&&PCS.buf.length<5)PCS.buf+=id}
+    else if(/^[A-Z0-9]$/.test(id)&&PCS.buf.length<10)PCS.buf+=id}
   else if(META_REQ){if(id==='ENTER'||id==='DEL'||/^[A-Z0-9]$/.test(id))PCS.msg='HERE YOUR NAME IS YOUR META USERNAME'}   // on the GitHub site the name can't be typed over
   else{if(id==='ENTER'){nameDone();PCS.msg='NAME SAVED'}else if(id==='DEL')setMyName(myName.slice(0,-1));else if(/^[A-Z0-9]$/.test(id)&&myName.length<12)setMyName(myName+id)}   // your name
   drawScreen();drawKeys()}
