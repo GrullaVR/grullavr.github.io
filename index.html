@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02d">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02g">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -1344,8 +1344,8 @@ function updateOthers(dt){const now=performance.now(),k=1-Math.exp(-dt*14);
     if(!o.fc)o.fc=[[...RELAX],[...RELAX]];for(let i=0;i<2;i++){const f=o.tf&&o.tf[i]||RELAX;for(let j=0;j<3;j++)o.fc[i][j]+=(f[j]-o.fc[i][j])*k;setCurl(o.arms[i].hand,o.fc[i])}   // and their fingers bend
     o.mo=(o.mo||0)+((o.tm||0)-(o.mo||0))*Math.min(1,k*1.6);o.setMouth(o.mo);   // their mouth opens when they're loud
     if(o.tag)o.tag.position.set(o.h.x,o.h.y+0.34,o.h.z)}}
-async function joinRandom(){const list=net.rooms?await net.rooms():null;if(!list)return null;   // the busiest other server with a free slot; never an empty one
-  const c=list.filter(r=>r.code!==net.server&&r.n>=1&&r.n<CAP).sort((a,b)=>b.vr-a.vr||b.n-a.n);
+async function joinRandom(shuffle){const list=net.rooms?await net.rooms():null;if(!list)return null;   // the busiest other server with a free slot (or, from the RANDOM key, any of them at random); never an empty one
+  const c=list.filter(r=>r.code!==net.server&&r.n>=1&&r.n<CAP).sort((a,b)=>b.vr-a.vr||b.n-a.n);if(shuffle)for(let i=c.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[c[i],c[j]]=[c[j],c[i]]}
   for(const r of c)if(await net.join(r.code,false)==='ok')return r.code;return null}
 async function startNet(){
   for(let i=0;i<20&&!window.claude?.use;i++)await sleep(100);
@@ -1498,8 +1498,32 @@ function drawKeys(){const g=kcv.getContext('2d'),U=KU,INK='#2b2926';g.fillStyle=
     else if(k.label!==''){pxText(g,k.label||KLAB[k.id]||k.id,x+32,y+h-38,21,INK,'left',w-60);
       if(k.id==='MIC')led(x+32,y+30,true,VOICE.muted?'rgb(255,90,70)':'rgb(120,255,150)')}}   // the others: a small word in the corner, like a real keyboard's; the mic's light shows red when it's off
   ktx.needsUpdate=true}
-function pushKey(id){const i=KEYS.findIndex(k=>k.id===id);if(i<0)return;const [s,n]=keyVerts[i],p=kbd.geometry.attributes.position,move=dy=>{for(let j=s;j<s+n;j++)p.setY(j,p.getY(j)+dy);p.needsUpdate=true};
-  move(-0.01);setTimeout(()=>move(0.01),150)}                    // the key dips when pressed
+const KDOWN=new Set();
+function keyDip(id,down){const i=KEYS.findIndex(k=>k.id===id);if(i<0||KDOWN.has(id)===down)return;down?KDOWN.add(id):KDOWN.delete(id);const [s,n]=keyVerts[i],p=kbd.geometry.attributes.position,dy=down?-0.01:0.01;for(let j=s;j<s+n;j++)p.setY(j,p.getY(j)+dy);p.needsUpdate=true}
+function pushKey(id){keyDip(id,true);setTimeout(()=>{const f=KF.get(id);if(!(f&&f.hold&&f.st==='fill'))keyDip(id,false)},150)}   // the key dips when pressed
+/* the light that fills a key as you press it: a quick sweep on every key; RANDOM has to be held down for a second while it fills */
+const KF=new Map(),HOLD_MS=1000,KFC={RANDOM:0xffe14d,CODE:0xff4d4d,COLOR:0xff9a1f,META:0x4da3ff},kFill=new THREE.Group();kFill.position.copy(kbd.position);kFill.rotation.y=PC_RY;scene.add(kFill);
+const kFillTex=(()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,64);gr.addColorStop(0,'rgba(255,255,255,0.35)');gr.addColorStop(0.85,'rgba(255,255,255,0.7)');gr.addColorStop(1,'rgba(255,255,255,1)');g.fillStyle=gr;g.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)})();   // brightest at the front edge as it sweeps along
+function fillKey(id,dur,hold,hand=-1){const k=KEYS.find(k=>k.id===id);if(!k)return;let f=KF.get(id);
+  if(!f){const geo=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,0,0.5),m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:kFillTex,color:KFC[id]||0x39ff7a,transparent:true,depthWrite:false}));   // it grows from the key's left edge to its right
+    const w=k.w*KS-0.026;m.position.set(KB.u1-(k.r+0.5)*KS,0,KB.v0+k.c*KS+0.013);m.scale.set(KS-0.026,1,0.001);m.renderOrder=3;kFill.add(m);f={k,m,w};KF.set(id,f)}
+  Object.assign(f,{st:'fill',t0:performance.now(),dur,hold,hand,q:0});f.m.visible=true;f.m.material.color.setHex(KFC[id]||0x39ff7a)}
+function keyHeld(f){if(f.hand<0)return mouseHeld&&(pcAim(mouseXY)||{}).id===f.k.id;const a=me.arms[f.hand];return !!(a&&a.down&&a.down.includes(f.k.id))}   // still pressed: the mouse button on it, or your finger on it
+function stepFills(){const now=performance.now();
+  for(const f of KF.values()){if(!f.m.visible)continue;let s=1,a=1;const id=f.k.id;
+    if(f.st==='fill'){const p=Math.min(1,(now-f.t0)/f.dur);s=f.hold?p:1-(1-p)*(1-p);   // held: fills steadily; a tap: a fast sweep
+      if(f.hold&&!keyHeld(f)){f.st='drain';f.t0=now;f.from=p;keyDip(id,false);PCS.lit=null;drawKeys();PCS.msg='HOLD '+id+' DOWN FOR 1 SECOND';drawScreen()}   // let go too soon: it drains away
+      else if(f.hold){const q=Math.floor(p*4);if(q>f.q&&q<4){f.q=q;tap(0.18+q*0.1);if(f.hand>=0)buzz(hands[f.hand],0.15+q*0.12,25)}   // a tick at each quarter, a little stronger each time
+        if(p>=1){f.st='glow';f.t0=now;f.hold=false;keyDip(id,false);PCS.lit=null;whoosh();tap(0.9);if(f.hand>=0)buzz(hands[f.hand],0.9,80);pcPress(id,true)}}   // full: it flashes and goes
+      else if(p>=1){f.st='glow';f.t0=now}}
+    if(f.st==='drain'){const p=Math.min(1,(now-f.t0)/220);s=f.from*(1-p);if(p>=1)f.m.visible=false}
+    else if(f.st==='glow'){const p=Math.min(1,(now-f.t0)/(f.k.id==='RANDOM'?500:220));a=1-p;f.m.material.color.setHex(KFC[id]||0x39ff7a).lerp(_white,Math.max(0,0.6-p)*1.4);if(p>=1)f.m.visible=false}   // a white flash, then it fades
+    f.m.scale.z=Math.max(0.001,s*f.w);f.m.material.opacity=0.85*a;f.m.position.y=KB.y+0.0012-(KDOWN.has(id)?0.01:0)}}
+const _white=new THREE.Color(0xffffff);
+function keyDown(id,hand=-1){   // a key goes down under your finger or the mouse
+  if(id==='RANDOM'){if(net.busy){PCS.msg='STILL CONNECTING. WAIT A MOMENT';drawScreen();return}const f=KF.get(id);if(f&&f.st==='fill'&&f.hold)return;
+    tap(0.3);keyDip(id,true);PCS.lit=id;fillKey(id,HOLD_MS,true,hand);PCS.msg='KEEP HOLDING RANDOM...';drawScreen();drawKeys();return}
+  pcPress(id)}
 function drawScreen(){const g=scv.getContext('2d'),blink=Math.floor(performance.now()/500)%2,W=1024,H=614,hex=c=>'#'+c.toString(16).padStart(6,'0');   // a neat black screen with bright colours: green, yellow, orange, red and white
   const GR='#39ff7a',YE='#ffe14d',OR='#ff9a1f',RE='#ff4d4d',WH='#ffffff',DIM='#8a8a8a',LINE='#262626';
   const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)},hr=y=>box(32,y,960,2,LINE);
@@ -1534,9 +1558,11 @@ function nameDone(){if(!myName)setMyName(PCS.prevName||'MONKE');PCS.prevName=myN
 async function goServer(code){if(net.busy)return;net.busy=true;PCS.msg='JOINING '+code+'...';drawScreen();
   const r=net.join?await net.join(code,true):'error';net.busy=false;PCS.buf='';
   PCS.msg=r==='ok'?'YOU ARE IN '+code:r==='full'?code+' IS FULL':net.denied?NO_ROOM:'COULD NOT CONNECT. TRY AGAIN';drawScreen()}
-async function goRandom(){if(net.busy)return;net.busy=true;PCS.msg='FINDING A SERVER...';drawScreen();
-  const code=net.join&&!net.denied?await joinRandom():null;net.busy=false;PCS.msg=code?'YOU ARE IN '+code:net.denied?NO_ROOM:'NO OTHER SERVER HAS PLAYERS RIGHT NOW';drawScreen()}
-function pcPress(id){tap(0.35);pushKey(id);PCS.lit=id;setTimeout(()=>{if(PCS.lit===id){PCS.lit=null;drawKeys()}},160);
+async function goRandom(){if(net.busy)return;net.busy=true;PCS.msg='FINDING A SERVER...';drawScreen();   // always takes you somewhere new
+  let code=null,fresh=false;if(net.join&&!net.denied){code=await joinRandom(true);   // a server with players in it, picked at random
+    for(let i=0;i<3&&!code;i++){const c=newCode();if(await net.join(c,true)==='ok'){code=c;fresh=true}}}   // nobody else is on: open a new one
+  net.busy=false;PCS.msg=code?(fresh?'NOBODY ELSE ON. NEW SERVER '+code:'YOU ARE IN '+code):net.denied?NO_ROOM:'COULD NOT CONNECT. TRY AGAIN';drawScreen()}
+function pcPress(id,held){if(!held){tap(0.35);pushKey(id);fillKey(id,170,false);PCS.lit=id;setTimeout(()=>{if(PCS.lit===id){PCS.lit=null;drawKeys()}},160)}
   const key=KEYS.find(k=>k.id===id);
   if(id==='MIC'){voiceMute(!VOICE.muted);PCS.msg=VOICE.muted?'MIC OFF: NOBODY HEARS YOU':'MIC ON'}   // mute or unmute your voice                                  // a colour: wear it
   else if(id==='COLOR'){if(PCS.mode==='NAME')nameDone();if(PCS.mode==='COLOR'){PCS.mode='NAME';PCS.msg='COLOR SAVED'}else{PCS.mode='COLOR';PCS.sel=0;PCS.msg=''}}   // the colour screen, and back
@@ -1575,13 +1601,14 @@ const pcRay=new THREE.Raycaster(),_pm=new THREE.Vector2(),_tip=V();let mouseXY=n
 addEventListener('mousemove',e=>{mouseXY=[e.clientX,e.clientY]});
 function pcAim(xy){if(spect||S.mode==='vr'||VIEW.mode==='ghost')return null;if(document.pointerLockElement===canvas||!xy)_pm.set(0,0);else _pm.set(xy[0]/innerWidth*2-1,-(xy[1]/innerHeight)*2+1);
   pcRay.setFromCamera(_pm,camera);pcRay.far=3.5;const h=pcRay.intersectObject(kbd)[0];return h?keyAt(h.point.x,h.point.z):null}
-canvas.addEventListener('mousedown',e=>{const k=pcAim([e.clientX,e.clientY]);if(k)pcPress(k.id)});   // on a computer, click the keys
-function pcFrame(){
+let mouseHeld=false;addEventListener('mouseup',()=>{mouseHeld=false});addEventListener('blur',()=>{mouseHeld=false});
+canvas.addEventListener('mousedown',e=>{if(e.button!==0)return;mouseHeld=true;const k=pcAim([e.clientX,e.clientY]);if(k)keyDown(k.id)});   // on a computer, click the keys (hold RANDOM down)
+function pcFrame(){stepFills();
   if(S.mode==='vr'){for(let i=0;i<2;i++){const a=me.arms[i],h=hands[i],hg=a.hand,{bones,spec}=hg.userData;a.down=a.down||[null,null];
       if(!h.active){a.down[0]=a.down[1]=null;continue}hg.updateMatrixWorld(true);
       [2,4].forEach((b,j)=>{const p=bones[b].localToWorld(_tip.set(0,0,-spec.L2)),gap=p.y-spec.r2-KB.y;   // in VR your fingertips press the keys they touch; lift a finger to press again
         if(gap>0.02){a.down[j]=null;return}if(gap>0.004||a.down[j])return;const k=keyAt(p.x,p.z);a.down[j]=k?k.id:'-';
-        if(k&&a.down[1-j]!==k.id){pcPress(k.id);buzz(h,0.3,20)}})}}   // both fingers on one key type it once
+        if(k&&a.down[1-j]!==k.id){keyDown(k.id,i);buzz(h,0.3,20)}})}}   // both fingers on one key type it once
   else{const k=pcAim(mouseXY),id=k?k.id:null;if(id!==PCS.hover){PCS.hover=id;drawKeys()}}
   if(others.size!==PCS.count){PCS.count=others.size;drawScreen()}
   if(Math.floor(performance.now()/500)!==PCS.blinkT){PCS.blinkT=Math.floor(performance.now()/500);if(camera.getWorldPosition(_tip).distanceTo(scr.position)<6)drawScreen()}}   // the cursor blinks
@@ -1947,7 +1974,7 @@ const HOTEL=(()=>{const OX=1500,OZ=30,W=60.5,D=28,K=0.7,F2=4.8,RH=4.4,H=10,TOPW=
   const inside=p=>p.x>OX-0.5&&p.x<OX+K*W+0.5&&p.z>OZ-0.5&&p.z<OZ+K*D+0.5&&p.y<K*TOPW;let fl=1,ft=0;
   function step(dt){if((ft-=dt)<=0){ft=Math.random()<0.25?0.03+Math.random()*0.09:0.2+Math.random()*2;fl=Math.random()<0.3?0.25+Math.random()*0.3:1}GM.fl.color.setScalar(fl)}   // an old bulb or two stutters
   return {OX,OZ,W,D,K,F2,inside,step,CP,ROOMS,GUEST}})();
-LAB.portal(-8.5,108.6,0,'HOTEL',()=>goTo(HOTEL.CP));   // the way in, by the west wall of the lab
+const HOTEL_OPEN=false;if(HOTEL_OPEN)LAB.portal(-8.5,108.6,0,'HOTEL',()=>goTo(HOTEL.CP));   // the way in, by the west wall of the lab (closed for now)
 await window.__LY?.(0.8);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- Monster practice: an NPC in a pen in the lobby. Press the button by the pen to become a monster, then kill it, many gory ways ---------- */
 renderer.localClippingEnabled=true;
@@ -2392,7 +2419,7 @@ function clearOld(keep){for(let k=PIECES.length-1;k>=0;k--){const P=PIECES[k];if
 function spawnNPC(){if(NPCS.filter(N=>N.state!=='dead').length>=5)return false;   // five alive is the most
   const N=NPCS.length===0&&!NPC.G?NPC:npcState();N.gen=++NPC_GEN;NPC=N;
   for(let j=EMIT.length-1;j>=0;j--)if(!inScene(EMIT[j].obj))EMIT.splice(j,1);for(let j=ROPES.length-1;j>=0;j--){const Q=ROPES[j];if(Q.a&&!inScene(Q.a.obj)||Q.b&&!inScene(Q.b.obj))ROPES.splice(j,1)}
-  N.furC=NPC_FURS[(N.gen-1)%NPC_FURS.length];NPC.G=slimArms(makeGorilla(N.furC,PLAYER_Q));   // the same body players havescene.add(NPC.G.root);if(INNER){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}Object.assign(NPC,{state:'alive',hp:100,arms:[true,true],limb:[null,null],yell:0,deadT:0,hold:null,P:null,stun:0,counted:false});
+  N.furC=NPC_FURS[(N.gen-1)%NPC_FURS.length];NPC.G=slimArms(makeGorilla(N.furC,PLAYER_Q));scene.add(NPC.G.root);   /* the same body players have */if(INNER){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}Object.assign(NPC,{state:'alive',hp:100,arms:[true,true],limb:[null,null],yell:0,deadT:0,hold:null,P:null,stun:0,counted:false});
   const me0=S.lastBody||SPAWN,avoid=PIECES.filter(P=>P.big).map(P=>P.g.position).concat(NPCS.filter(O=>O!==N&&O.state!=='dead').map(O=>O.pos));let best=PEN.c.clone(),bs=-1;   // it turns up away from you, the bodies and the others
   for(let k=0;k<16;k++){const a=k/16*6.283+Math.random()*0.3,r=PEN.r*(0.3+Math.random()*0.5),c=V(PEN.c.x+Math.cos(a)*r,0,PEN.c.z+Math.sin(a)*r);let sc=Math.hypot(c.x-me0.x,c.z-me0.z);for(const q of avoid)sc=Math.min(sc,Math.hypot(c.x-q.x,c.z-q.z)*1.5);if(sc>bs){bs=sc;best=c}}
   NPC.pos.copy(best);NPC.yaw=Math.random()*6.28;NPC.tgt.copy(NPC.pos);N.mon=MNPC.on;N.home=false;N.atk=null;N.atkCD=1;if(N.mon)monsterLook(N,true);poseNPC(0);if(!NPCS.includes(N))NPCS.push(N);return true}
@@ -3280,8 +3307,13 @@ const SKEL=(()=>{
     tube([T([0.025,1.0,-0.055]),T([0.022,0.96,-0.053]),T([0.02,0.93,-0.052])],tr(0.013),true);                                       // the aorta carries on down to where it splits
     tube([T([-0.025,0.88,-0.042]),T([-0.03,0.98,-0.03]),T([-0.032,1.08,-0.005]),T([-0.028,1.16,0.025])],tr(0.016),false);          // the big vein from below, into the heart
     return n}
+  // ---------- the outside: the monkey everyone plays as, in your own colour
+  const FUR={G:null,col:-1};
+  function buildFur(){const G=slimArms(makeGorilla(myColor,PLAYER_Q));poseGorilla(G,V(0,NH,0),0,0,V(0.24,0.06,0.15),V(-0.24,0.06,0.15));G.root.updateMatrixWorld(true);FUR.G=G;
+    G.root.userData.layer='fur';group.add(G.root);recolorFur()}
+  function recolorFur(){FUR.col=myColor;FUR.G.setColor(myColor)}
   // ---------- the layer viewer: two arrows next to the model, pressed with your hand in VR or clicked on a computer
-  const LAYERS=[{name:'INTESTINES',show:['gut']},{name:'OTHER ORGANS',show:['gut','organs']},{name:'THROAT',show:['gut','organs','throat']},{name:'BRAIN AND EYES',show:['gut','organs','throat','brain']},{name:'BLOOD VESSELS',show:['gut','organs','throat','brain','vessels']},{name:'BONES',show:['gut','organs','throat','brain','vessels','bones']},{name:'MUSCLES AND TENDONS',show:['gut','organs','throat','brain','vessels','bones','muscles']}];let layer=6;
+  const LAYERS=[{name:'INTESTINES',show:['gut']},{name:'OTHER ORGANS',show:['gut','organs']},{name:'THROAT',show:['gut','organs','throat']},{name:'BRAIN AND EYES',show:['gut','organs','throat','brain']},{name:'BLOOD VESSELS',show:['gut','organs','throat','brain','vessels']},{name:'BONES',show:['gut','organs','throat','brain','vessels','bones']},{name:'MUSCLES AND TENDONS',show:['gut','organs','throat','brain','vessels','bones','muscles']},{name:'OUTSIDE',show:['fur']}];let layer=7;
   const SX=SK_POS.x-0.7,SZ=SK_POS.z+1.45;LAB.solidBox(LAB.M.steel,SX,0.43,SZ,0.08,0.86,0.08);   // beside the stand, so it doesn't hide the model
   const sc=document.createElement('canvas');sc.width=256;sc.height=96;const stex=new THREE.CanvasTexture(sc);stex.magFilter=THREE.NearestFilter;
   const sign=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.26),new THREE.MeshBasicMaterial({map:stex}));sign.position.set(SX-0.05,1.0,SZ);sign.rotation.y=-Math.PI/2;scene.add(sign);
@@ -3291,13 +3323,13 @@ const SKEL=(()=>{
   const ag=new THREE.ExtrudeGeometry(ash,{depth:0.05,bevelEnabled:false});ag.translate(0,0,-0.025);
   const arrows=[-1,1].map(d=>{const m=new THREE.Mesh(ag,outlined(new THREE.MeshLambertMaterial({color:0xffc21a,emissive:0x332200})));hull(m);m.position.set(SX-0.06,1.0,SZ+d*0.52);m.rotation.y=d>0?-Math.PI/2:Math.PI/2;   // points along +z or -z as you face the sign
     m.userData.d=d;m.userData.pulse=0;scene.add(m);return m});
-  function setLayer(i){layer=(i+LAYERS.length)%LAYERS.length;for(const m of group.children)if(m.userData.layer)m.visible=LAYERS[layer].show.includes(m.userData.layer);drawSign()}
+  function setLayer(i){layer=(i+LAYERS.length)%LAYERS.length;for(const m of group.children)if(m.userData.layer)m.visible=LAYERS[layer].show.includes(m.userData.layer);G2.root.visible=!LAYERS[layer].show.includes('fur');drawSign()}
   function press(a){setLayer(layer+a.userData.d);a.userData.pulse=0.25;tap(0.3)}
   const ray=new THREE.Raycaster(),_m2=new THREE.Vector2();
   canvas.addEventListener('mousedown',e=>{if(S.mode==='vr'||VIEW.mode==='ghost'&&false)return;if(document.pointerLockElement===canvas)_m2.set(0,0);else _m2.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
     ray.setFromCamera(_m2,camera);ray.far=8;const h=ray.intersectObjects(arrows)[0];if(h)press(h.object)});   // on a computer, click an arrow
   const was=[[false,false],[false,false]];
-  function step2(dt){
+  function step2(dt){if(FUR.G&&FUR.col!==myColor)recolorFur();   // you changed your colour
     for(const a of arrows){a.userData.pulse=Math.max(0,a.userData.pulse-dt);a.scale.setScalar(1+a.userData.pulse*0.8)}
     if(S.mode!=='vr')return;for(let i=0;i<2;i++){const h=hands[i];arrows.forEach((a,k)=>{const near=h.active&&h.last.distanceTo(a.position)<0.14;if(near&&!was[i][k])press(a);was[i][k]=near})}}   // in VR, touch an arrow with your hand
   drawSign();
@@ -3309,8 +3341,8 @@ const SKEL=(()=>{
       const c=new THREE.Mesh(m.geometry,im);c.userData.tissue=T[part];c.castShadow=false;g.add(c)}
     INNER=g;if(NPC.G&&!NPC.G.inner){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}if(!me.inner){me.inner=INNER.clone();me.body.add(me.inner)}}
   // ---------- mould each group, then colour it: base bone colours, darker in the cracks and hollows, a little blotchy, with skull seams
-  const group=new THREE.Group();group.position.set(SK_POS.x,STAND,SK_POS.z);group.rotation.y=SK_YAW;group.scale.setScalar(3);scene.add(group);
-  G2.setFur(false);G2.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material=cloneMat(o.material);for(const m of Array.isArray(o.material)?o.material:[o.material]){m.transparent=true;m.opacity=0.16;m.depthWrite=false}o.renderOrder=2}});group.add(G2.root);setLayer(layer);   // the monkey, see-through, so you see its bones inside
+  const group=new THREE.Group();group.userData.noPx=true;group.position.set(SK_POS.x,STAND,SK_POS.z);group.rotation.y=SK_YAW;group.scale.setScalar(3);scene.add(group);
+  G2.setFur(false);G2.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material=cloneMat(o.material);for(const m of Array.isArray(o.material)?o.material:[o.material]){m.transparent=true;m.opacity=0.16;m.depthWrite=false}o.renderOrder=2}});group.add(G2.root);buildFur();setLayer(layer);   // the monkey, see-through, so you see its bones inside
   const mat=new THREE.MeshLambertMaterial({vertexColors:true}),_c=new THREE.Color(),_d=new THREE.Color(0x6e5233),_mk=new THREE.Color(0x3a0507),_tn=new THREE.Color(0x9a9488),_hl=new THREE.Color(0xc4453c),_lg=new THREE.Color(0x7a6a70),_rg=new THREE.Color(0xeee8dc),_vr=new THREE.Color(0xa01818),_wh=new THREE.Color(0xffffff),base={};for(const k in COL)base[k]=new THREE.Color(COL[k]);
   const noise=(x,y,z)=>Math.sin(x*61.7+y*13.1)*Math.sin(y*47.3+z*21.9)*Math.sin(z*39.7+x*27.3)+0.5*Math.sin(x*143+z*97)*Math.sin(y*131);
   async function build(name){let t0=performance.now();const {E,k,c,whole}=F[name],f=field(E,k,(x,y,z)=>VOL(x,y,z)+(name==='hands'?0.003:name==='muscHands'?0.0015:name.startsWith('musc')?0.0025:name==='organs'||name==='lungs'?0.028:name==='throat'?0.02:name==='brain'?0.004:0.006),!!whole);let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
@@ -3402,6 +3434,44 @@ function gateOpen(){if(!gateOn)return;gateOn=false;GATE.open()}
 if(gateOn){GATE.start();if(!metaBack)GATE.say('PRESS OK TO LINK YOUR META ACCOUNT')}   // (a new player was already sent to Meta's page once, by the loading screen)
 if(metaBack)metaFinish(metaBack);   // back from Meta: turn its answer into your name
 
+/* ---------- Surfaces: everything in the world gets the same look as the monkeys' fur: small, blocky pixels of real-looking detail (stone, paint, wood, plants), picked by each surface's colour ---------- */
+const PX=(()=>{const N=128,NL=4,data=new Uint8Array(N*N*NL);let seed=90210;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+  const grid=f=>{const g=new Float32Array(f*f);for(let i=0;i<g.length;i++)g[i]=rnd();return g};   // a tiling grid of random values
+  const vn=(g,fx,fy,x,y)=>{x=x*fx/N;y=y*fy/N;const xi=Math.floor(x),yi=Math.floor(y),u=x-xi,v=y-yi,su=u*u*(3-2*u),sv=v*v*(3-2*v),a=(i,j)=>g[((j%fy+fy)%fy)*fx+((i%fx+fx)%fx)];
+    return a(xi,yi)*(1-su)*(1-sv)+a(xi+1,yi)*su*(1-sv)+a(xi,yi+1)*(1-su)*sv+a(xi+1,yi+1)*su*sv};
+  const fbm=(oct,sx=1)=>{const gs=oct.map(([f])=>{const fx=Math.max(1,Math.round(f*sx));return [grid(fx*f),fx,f]});return (x,y)=>{let s=0,t=0;oct.forEach(([,w],k)=>{const [g,fx,fy]=gs[k];s+=vn(g,fx,fy,x,y)*w;t+=w});return s/t}};
+  const L=new Float32Array(N*N),dot=(x,y,r,v,soft=1)=>{for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){const d=Math.hypot(i,j)/(r+0.5);if(d>1)continue;const k=((y+j+N)%N)*N+((x+i+N)%N);L[k]+=v*(soft?1-d*d:1)}};
+  const line=(x,y,ang,len,v)=>{for(let s=0;s<len;s++){const k=((Math.round(y+Math.sin(ang)*s)%N+N)%N)*N+((Math.round(x+Math.cos(ang)*s)%N+N)%N);L[k]+=v}};
+  const layer=(n,make,sd)=>{L.fill(0);make();let m=0,q=0;for(const v of L)m+=v;m/=L.length;for(const v of L)q+=(v-m)*(v-m);q=Math.sqrt(q/L.length)||1;   // even it out: mid-grey on average, set contrast
+    for(let i=0;i<N*N;i++)data[n*N*N+i]=Math.max(0,Math.min(255,Math.round((0.5+(L[i]-m)/q*sd)*255)))};
+  layer(0,()=>{const a=fbm([[4,1],[8,0.7],[16,0.5],[32,0.4],[64,0.35]]);for(let y=0;y<N;y++)for(let x=0;x<N;x++)L[y*N+x]=a(x,y);   // stone and concrete: mottled, pitted, flecks of gravel, a few hairline cracks
+    for(let i=0;i<260;i++)dot(Math.floor(rnd()*N),Math.floor(rnd()*N),rnd()<0.8?0:1,-(0.12+rnd()*0.2));for(let i=0;i<200;i++)dot(Math.floor(rnd()*N),Math.floor(rnd()*N),0,0.1+rnd()*0.12);
+    for(let c=0;c<4;c++){let x=rnd()*N,y=rnd()*N,a=rnd()*6.28;for(let s=0;s<40+rnd()*50;s++){a+=(rnd()-0.5)*0.7;x+=Math.cos(a);y+=Math.sin(a);dot(Math.round(x),Math.round(y),0,-0.09)}}},0.17);
+  layer(1,()=>{const a=fbm([[8,0.35],[32,0.3],[64,0.45]]),w=fbm([[2,1],[4,0.6]]);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const k=w(x,y);L[y*N+x]=a(x,y)*0.6+(k>0.62?(k-0.62)*1.4:0)}   // paint and plastic: a fine speckle, worn patches, light scratches
+    for(let i=0;i<30;i++)line(rnd()*N,rnd()*N,rnd()*6.28,4+rnd()*14,rnd()<0.5?0.18:-0.12)},0.12);
+  layer(2,()=>{const wp=fbm([[2,1],[4,0.5]]),f=fbm([[16,0.5],[64,0.6]],0.25);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const g=Math.sin((y/N*12+wp(x,y)*2.2)*6.2832);L[y*N+x]=0.55*g*g*g+f(x,y)*0.9}   // wood and earth: grain running one way, with knots
+    for(let i=0;i<3;i++){const cx=rnd()*N,cy=rnd()*N;for(let j=-6;j<=6;j++)for(let k=-3;k<=3;k++){const d=Math.hypot(j/6,k/3);if(d<1)L[((Math.round(cy)+k+N)%N)*N+((Math.round(cx)+j+N)%N)]-=0.5*(1-d)}}},0.18);
+  layer(3,()=>{const a=fbm([[16,0.5],[32,0.7],[64,1]]);for(let y=0;y<N;y++)for(let x=0;x<N;x++)L[y*N+x]=a(x,y);   // grass and leaves: busy, bright blades over dark gaps
+    for(let i=0;i<900;i++){const v=rnd()<0.5?0.35+rnd()*0.3:-(0.3+rnd()*0.3);line(rnd()*N,rnd()*N,-1.5708+(rnd()-0.5)*0.9,2+rnd()*5,v)}},0.25);
+  const tex=new THREE.DataArrayTexture(data,N,N,NL);tex.format=THREE.RedFormat;tex.type=THREE.UnsignedByteType;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;   // blocky up close, smooth far off (no shimmer)
+  const D=(100/N).toFixed(5);   // 100 pixels to a metre, the same size as the fur's
+  function compile(sh){sh.uniforms.pxTex={value:tex};sh.uniforms.pxAmt={value:this.userData.pxAmt};
+    sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPxP;varying vec3 vPxN;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n{mat4 pxM=modelMatrix;\n#ifdef USE_INSTANCING\npxM=pxM*instanceMatrix;\n#endif\nvec3 pxS=vec3(length(pxM[0].xyz),length(pxM[1].xyz),length(pxM[2].xyz));vPxP=transformed*pxS;vPxN=objectNormal/pxS;}');   // stuck to the object, so moving parts don't slide under it
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform highp sampler2DArray pxTex;uniform float pxAmt;varying vec3 vPxP;varying vec3 vPxN;')
+      .replace('#include <color_fragment>','#include <color_fragment>\n{vec3 n=abs(vPxN);vec2 uv=(n.y>=n.x&&n.y>=n.z)?vPxP.xz:(n.x>=n.z?vPxP.zy:vPxP.xy);vec3 c=diffuseColor.rgb;float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/(mx+1e-4),h=0.0;'
+        +'if(mx>mn){if(mx==c.r)h=mod((c.g-c.b)/(mx-mn),6.0);else if(mx==c.g)h=(c.b-c.r)/(mx-mn)+2.0;else h=(c.r-c.g)/(mx-mn)+4.0;h*=60.0;}'
+        +'float ly=sat<0.22?0.0:((h>62.0&&h<150.0)?3.0:((h>10.0&&h<52.0&&mx<0.42)?2.0:1.0));'   // grey: stone; green: plants; dark brown: wood; any other colour: paint
+        +'float d=texture(pxTex,vec3(uv*'+D+',ly)).r,m=texture(pxTex,vec3(uv*'+D+'*0.173+vec2(0.31,0.57),ly)).r;diffuseColor.rgb*=clamp(1.0+((d-0.5)+(m-0.5)*0.7)*pxAmt,0.35,1.8);}')}
+  const plain=THREE.Material.prototype.onBeforeCompile;
+  function patch(m){if(!m||m.userData.px!==undefined)return;m.userData.px=false;
+    if(!(m.isMeshLambertMaterial||m.isMeshStandardMaterial))return;const key=m.customProgramCacheKey();
+    if(m.onBeforeCompile!==plain&&key!=='concrete')return;if(m.transparent&&m.opacity<0.95)return;   // the monkeys, the insides and glass keep their own looks
+    m.userData.px=true;m.userData.pxAmt=m.map?0.5:1.15;m.onBeforeCompile=compile;m.customProgramCacheKey=()=>'px';m.needsUpdate=true}
+  function apply(root){root.traverse(o=>{if(!o.isMesh)return;for(let a=o;a;a=a.parent)if(a.userData.noPx)return;for(const m of Array.isArray(o.material)?o.material:[o.material])patch(m)})}
+  return {apply,tex,patch}})();
+PX.apply(scene);setTimeout(()=>PX.apply(scene),3000);   // once everything's built (and again for anything built a little later)
 /* ---------- Loop ---------- */
 const clock=new THREE.Clock();let sendT=0,loaded=false;
 renderer.setAnimationLoop((t,frame)=>{
