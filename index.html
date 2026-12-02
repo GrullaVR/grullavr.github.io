@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="grulla-build" content="2026-12-02d">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -471,7 +472,7 @@ useArea(LOBBY);
     fbox(F,0,0,y-0.25,3.6,3.6,0.5,col);fbox(F,0,0,y-0.22,2.5,2.5,0.5,C.white,Math.PI/4);if(L)death(F,0,0,y,3.6,3.6);   // checkpoint: a square with a white diamond set in it
     for(const s of [-1,1]){fbox(F,s*1.7,0,y+3.4,0.16,3.56,0.16,C.white);fbox(F,0,s*1.7,y+3.4,3.56,0.16,0.16,C.white)}   // and a white halo over it
     LEVELS.push(cpAt('LEVEL '+(L+1),o,yaw,V(o.x-1.8,y-0.5,o.z-1.8),V(o.x+1.8,y+1.6,o.z+1.8),{lvl:L+1}));
-    if(L)startBtn(F,-0.9,1.45,y);   // a blue button by the edge: back to the start of the chart
+    if(L)startBtn(F,-0.9,1.45,y);   // a blue button by the edge: back to level 1
     {const bp=o.clone().addScaledVector(from,1.7).setY(y+3.48);txt3d(AREA.txt,LVN[L],bp,from,0.3,col,0xffffff);txt3d(AREA.txt,'LEVEL '+(L+1),bp.clone().setY(y+3.88),from,0.5,0xffffff,col)}   // 3D letters standing on the halo
     for(const s of [-1,1]){const c=at(F,4+rnd()*6,s*(9+rnd()*6),y-5-rnd()*5),w=5+rnd()*5;SKY.push([c.x,c.y,c.z,w,1.6,w*0.7,0xffffff],[c.x+w*0.25,c.y+1,c.z,w*0.5,1.4,w*0.4,0xffffff])}   // clouds drifting by
     let u=1.8,side=1,vo=0,last=0,nS=0;                              // u: how far along; vo: how far the way has stepped sideways
@@ -960,7 +961,9 @@ function checkZones(){const p=S.lastBody;
 const inPad=(t,p)=>{const ox=p.x-t.c.x,oz=p.z-t.c.z;return Math.abs(ox*t.cs-oz*t.sn)<t.e.x&&Math.abs(p.y-t.c.y)<t.e.y&&Math.abs(ox*t.sn+oz*t.cs)<t.e.z};
 function checkPads(){const p=S.lastBody;for(const t of pads){const i=inPad(t,p);if(i&&!t.in)t.go();t.in=i}}
 function checkResets(){const p=S.lastBody;for(const r of resets)if(inA(p,r.min,r.max)&&!(r.not&&inA(p,r.not[0],r.not[1]))){if(r.to)S.cp=r.to();failRun();S.needInit=true;flash(0.3);tap(0.5);return}
-  if(S.cp.lvl>=1&&p.y<S.cp.pos.y-6){failRun();S.needInit=true;flash(0.3);tap(0.5)}}   // fell off the chart: back to your level's checkpoint
+  if(S.cp.lvl>=1&&p.y<floorNear(p)-6){failRun();S.needInit=true;flash(0.3);tap(0.5)}}   // fell off the chart: back to your level's checkpoint
+function floorNear(p){let lo=Infinity;for(const a of AREAS)if(p.x>a.min.x-4&&p.x<a.max.x+4&&p.z>a.min.z-4&&p.z<a.max.z+4&&a.min.y<lo)lo=a.min.y;   // the lowest bit of the course around you (earlier levels too)
+  for(const c of LEVELS)if(Math.abs(p.x-c.pos.x)<6&&Math.abs(p.z-c.pos.z)<6&&c.pos.y<lo)lo=c.pos.y;return lo===Infinity?S.cp.pos.y:lo}   // nothing around you: your checkpoint
 function goTo(cp){stopRun();S.cp=cp;S.needInit=true;flash(0.45);whoosh()}
 const veil=new THREE.Mesh(new THREE.SphereGeometry(0.3,16,10),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,side:THREE.BackSide,depthTest:false,depthWrite:false,fog:false}));
 veil.renderOrder=999;veil.visible=false;camera.add(veil);let veilT=0;   // a quick white fade when you teleport
@@ -989,7 +992,7 @@ function stepWorld(dt){mT+=dt;placeMovers();const me0=S.lastBody;
     if(t.left<=0&&(hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,t.bmin,t.bmax))||(Math.hypot(S.lastBody.x-t.bc.x,S.lastBody.z-t.bc.z)<0.45&&Math.abs(S.lastBody.y-t.bc.y)<0.7))){t.left=t.T;setGhosts(t,true);tap(0.9)}
     if(t.left>0){t.left-=dt;if(t.left<=0){t.left=0;setGhosts(t,false)}const sh=Math.ceil(t.left);if(sh!==t.shown){t.shown=sh;drawTimer(t);if(t.left>0)tap(0.25)}}}}
 function stepStartBtns(){for(const s of STARTB){const inn=hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,s.bmin,s.bmax))||(S.mode==='desktop'&&Math.hypot(S.lastBody.x-s.bc.x,S.lastBody.z-s.bc.z)<0.35&&Math.abs(S.lastBody.y-s.bc.y)<0.7);
-  if(inn&&!s.in){const st=checkpoints.find(c=>c.name==='Start');if(st){goTo(st);tap(0.9)}}s.in=inn}}
+  if(inn&&!s.in){goTo(LEVELS[0]);tap(0.9)}s.in=inn}}   // the very start of the chart: level 1
 function setGhosts(t,on){for(const b of t.blocks){b.off=!on;b.mesh.visible=on;b.line.visible=b.fill.visible=!on}setGlow(t.mesh,on?GLOWR:GLOWG)}   // pressed: red until its blocks fade again
 function carry(dt){let cd=null,src=null;const g=S.groundBox;          // ride what you stand on or hold on to
   if(g&&g.mover&&g.dp.lengthSq()){cd=g.dp;src=g}
@@ -1063,7 +1066,7 @@ function saveGhost(m,done,t){if(RUN.rec.length<22)return;const g=loadGhost(m);  
 function stopRun(){if(!RUN.on)return;RUN.on=false;saveGhost(RUN.lastMode,false,performance.now()/1000-RUN.t0);hideGhost()}   // a run that ends without reaching the top
 function startRun(now){RUN.on=true;RUN.t0=now;RUN.armed=false;RUN.lastMode=RUN.mode;RUN.rec=[];RUN.recT=-1;RUN.maxLvl=1;RUN.newBest=false;RUN.failT=-1e9;RUN.doneT=-1e9;showGhost(RUN.mode);tap(0.6)}
 function finishRun(now){RUN.on=false;RUN.last=now-RUN.t0;RUN.doneT=now;const m=RUN.lastMode;RUN.ghostT=now+4;
-  RUN.maxLvl=21;saveGhost(m,true,RUN.last);
+  RUN.maxLvl=NLV+1;saveGhost(m,true,RUN.last);
   if(!RUN.best[m]||RUN.last<RUN.best[m]){RUN.best[m]=RUN.last;RUN.newBest=true;LS('grulla-'+CV+'-best-'+m,RUN.last);lbPut(m,RUN.last).then(lbLoad)}
   drawBoards();tap(1)}
 function failRun(){if(!RUN.on||RUN.lastMode!=='nocp')return;stopRun();RUN.failT=performance.now()/1000;S.cp=LEVELS[0]}   // no checkpoints: a fall sends you back to the start
@@ -1379,18 +1382,19 @@ const PEER_OPT=(()=>{const m=(Q.get('peer')||'').match(/^([a-z0-9.-]+):(\d+)$/i)
 function loadPeerJS(){return new Promise(res=>{if(window.Peer)return res(true);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
   sc.onload=()=>res(!!window.Peer);sc.onerror=()=>res(false);document.head.appendChild(sc)})}
 async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
-  const LIST='grulla-list-1',SID=c=>'grulla-srv-'+c.toLowerCase(),members=new Map(),dirRooms=new Map(),waits=new Map();
+  const NETV='grulla3',LIST=NETV+'-list-1',SID=c=>NETV+'-srv-'+c.toLowerCase(),   // (a new NETV when the way games talk changes: older copies stay in their own network)
+    members=new Map(),dirRooms=new Map(),waits=new Map();
   let client=null,host=null,toHost=null,dir=null,toDir=null,dirBusy=false,q=0;
   const mk=id=>id?new window.Peer(id,PEER_OPT):new window.Peer(PEER_OPT),watched=new Set();
   const watch=c=>{c._heard=performance.now();c.on('data',()=>{c._heard=performance.now()});watched.add(c);c.on('close',()=>watched.delete(c));return c};
   setInterval(()=>{const now=performance.now();for(const c of watched){if(now-c._heard>5000){watched.delete(c);try{c.close()}catch(e){}}   // a line silent for 5 s: that player is gone
     else if(c.open)try{c.send({t:'ka'})}catch(e){}}},1000);                                                                                         // and every line says "still here" each second
   const claim=id=>new Promise(res=>{let p,done=false;try{p=mk(id)}catch(e){return res(null)}   // take a fixed name: you become that server's (or the list's) keeper
-    const fin=v=>{if(done)return;done=true;clearTimeout(t);if(!v)try{p.destroy()}catch(e){}res(v)};p.on('open',()=>fin(p));p.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),8000)});
+    const fin=v=>{if(done)return;done=true;clearTimeout(t);if(!v)try{p.destroy()}catch(e){}res(v)};p.on('open',()=>fin(p));p.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),30000)});   // (the free connection service can be slow: give it time)
   const dial=id=>new Promise(res=>{if(!client||!client.open)return res(null);let c,done=false;   // connect to whoever holds that name (no answer within ~5 s: nobody)
     const fin=v=>{if(done)return;done=true;clearTimeout(t);client.off('error',onErr);if(!v)try{c&&c.close()}catch(e){}res(v)};
     const onErr=e=>{if(e&&e.type==='peer-unavailable'&&String(e.message).includes(id))fin(null)};client.on('error',onErr);
-    try{c=client.connect(id,{reliable:false,serialization:'json'})}catch(e){return fin(null)}c.on('open',()=>fin(watch(c)));c.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),7000)});
+    try{c=client.connect(id,{reliable:false,serialization:'json'})}catch(e){return fin(null)}c.on('open',()=>fin(watch(c)));c.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),12000)});
   const hello=c=>new Promise(res=>{let done=false;                 // ask to come in: its keeper says welcome, or full
     const fin=v=>{if(done)return;done=true;clearInterval(iv);clearTimeout(t);c.off('data',on);c.off('close',cl);res(v)};
     const on=d=>{if(d&&d.t==='full')fin('full');else if(d&&(d.t==='welcome'||d.pose))fin('ok')},cl=()=>fin('error');c.on('data',on);c.on('close',cl);
@@ -1420,10 +1424,10 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
       setTimeout(again,300+Math.random()*1500)})}
   net.join=serial(async(code,create)=>{
     if(code===net.server&&(host||(toHost&&toHost.open)))return 'ok';
-    const ids=[SID(code),SID(code)+'-b'];   // the server's name, and a spare in case the first is stuck on a player who has gone
-    for(const id of ids){const c=await dial(id);if(!c)continue;   // someone already keeps it: go in
+    for(const id of [SID(code),SID(code)+'-b']){   // the server's name, and a spare in case the first is stuck on a player who has gone
+      if(create){const h=await claim(id);if(h){leave();keep(h,code);return 'ok'}}   // nobody there: you open it, and friends can join you
+      const c=await dial(id);if(!c)continue;   // someone keeps it: go in
       const r=await hello(c);if(r==='ok'){leave();inside(c,code);return 'ok'}try{c.close()}catch(e){}if(r==='full')return 'full'}
-    if(create)for(const id of ids){const h=await claim(id);if(h){leave();keep(h,code);return 'ok'}}   // nobody there: you open it, and friends can join you
     return create?'error':'none'});
   function listLocal(){const now=Date.now(),out=[];for(const [code,r] of dirRooms){if(now-r.t>8000)dirRooms.delete(code);else out.push({code,n:r.n,vr:r.vr})}return out}
   function serveList(p){dir=p;p.on('connection',c=>{watch(c);c.on('data',d=>{if(!d||typeof d!=='object')return;   // you keep the list of servers
@@ -1447,7 +1451,7 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
     for(const id of others.keys())if(!VOICE.calls.has(id)&&(id===hostId||meId<id))try{const k=client.call(id,VOICE.send.stream);if(k)voiceAttach(id,k)}catch(e){}};
   const makeClient=()=>{const c=mk();client=c;c.on('error',()=>{});c.on('call',answer);   // your own line to the connection service; it comes back after a drop
     c.on('disconnected',()=>setTimeout(()=>{if(client===c&&c.disconnected&&!c.destroyed)try{c.reconnect()}catch(e){}},2000))};
-  makeClient();for(let i=0;i<80&&!client.open;i++)await sleep(100);
+  makeClient();for(let i=0;i<600&&!client.open;i++){if(i===40){PCS.msg='THE ONLINE SERVICE IS SLOW. STILL CONNECTING...';drawScreen()}await sleep(100)}if(PCS.msg.startsWith('THE ONLINE'))PCS.msg='';   // up to a minute
   setInterval(()=>{if(client.destroyed)makeClient();ensureList();report();net.voiceSync()},2500);
   await ensureList();return true}
 
@@ -2388,7 +2392,7 @@ function clearOld(keep){for(let k=PIECES.length-1;k>=0;k--){const P=PIECES[k];if
 function spawnNPC(){if(NPCS.filter(N=>N.state!=='dead').length>=5)return false;   // five alive is the most
   const N=NPCS.length===0&&!NPC.G?NPC:npcState();N.gen=++NPC_GEN;NPC=N;
   for(let j=EMIT.length-1;j>=0;j--)if(!inScene(EMIT[j].obj))EMIT.splice(j,1);for(let j=ROPES.length-1;j>=0;j--){const Q=ROPES[j];if(Q.a&&!inScene(Q.a.obj)||Q.b&&!inScene(Q.b.obj))ROPES.splice(j,1)}
-  N.furC=NPC_FURS[(N.gen-1)%NPC_FURS.length];NPC.G=makeGorilla(N.furC);scene.add(NPC.G.root);if(INNER){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}Object.assign(NPC,{state:'alive',hp:100,arms:[true,true],limb:[null,null],yell:0,deadT:0,hold:null,P:null,stun:0,counted:false});
+  N.furC=NPC_FURS[(N.gen-1)%NPC_FURS.length];NPC.G=slimArms(makeGorilla(N.furC,PLAYER_Q));   // the same body players havescene.add(NPC.G.root);if(INNER){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}Object.assign(NPC,{state:'alive',hp:100,arms:[true,true],limb:[null,null],yell:0,deadT:0,hold:null,P:null,stun:0,counted:false});
   const me0=S.lastBody||SPAWN,avoid=PIECES.filter(P=>P.big).map(P=>P.g.position).concat(NPCS.filter(O=>O!==N&&O.state!=='dead').map(O=>O.pos));let best=PEN.c.clone(),bs=-1;   // it turns up away from you, the bodies and the others
   for(let k=0;k<16;k++){const a=k/16*6.283+Math.random()*0.3,r=PEN.r*(0.3+Math.random()*0.5),c=V(PEN.c.x+Math.cos(a)*r,0,PEN.c.z+Math.sin(a)*r);let sc=Math.hypot(c.x-me0.x,c.z-me0.z);for(const q of avoid)sc=Math.min(sc,Math.hypot(c.x-q.x,c.z-q.z)*1.5);if(sc>bs){bs=sc;best=c}}
   NPC.pos.copy(best);NPC.yaw=Math.random()*6.28;NPC.tgt.copy(NPC.pos);N.mon=MNPC.on;N.home=false;N.atk=null;N.atkCD=1;if(N.mon)monsterLook(N,true);poseNPC(0);if(!NPCS.includes(N))NPCS.push(N);return true}
@@ -3276,13 +3280,8 @@ const SKEL=(()=>{
     tube([T([0.025,1.0,-0.055]),T([0.022,0.96,-0.053]),T([0.02,0.93,-0.052])],tr(0.013),true);                                       // the aorta carries on down to where it splits
     tube([T([-0.025,0.88,-0.042]),T([-0.03,0.98,-0.03]),T([-0.032,1.08,-0.005]),T([-0.028,1.16,0.025])],tr(0.016),false);          // the big vein from below, into the heart
     return n}
-  // ---------- fur: the outside of the monkey in your own colour, short and fuzzy, with a grey belly, face and ears
-  const FUR={G:null,col:-1};
-  function buildFur(){const G=makeGorilla(myColor);poseGorilla(G,V(0,NH,0),0,0,V(0.24,0.06,0.15),V(-0.24,0.06,0.15));G.root.updateMatrixWorld(true);FUR.G=G;   // the outside: the same furry monkey everyone plays as
-    G.root.userData.layer='fur';group.add(G.root);recolorFur()}
-  function recolorFur(){FUR.col=myColor;FUR.G.setColor(myColor)}
   // ---------- the layer viewer: two arrows next to the model, pressed with your hand in VR or clicked on a computer
-  const LAYERS=[{name:'INTESTINES',show:['gut']},{name:'OTHER ORGANS',show:['gut','organs']},{name:'THROAT',show:['gut','organs','throat']},{name:'BRAIN AND EYES',show:['gut','organs','throat','brain']},{name:'BLOOD VESSELS',show:['gut','organs','throat','brain','vessels']},{name:'BONES',show:['gut','organs','throat','brain','vessels','bones']},{name:'MUSCLES AND TENDONS',show:['gut','organs','throat','brain','vessels','bones','muscles']},{name:'FUR',show:['fur']}];let layer=7;
+  const LAYERS=[{name:'INTESTINES',show:['gut']},{name:'OTHER ORGANS',show:['gut','organs']},{name:'THROAT',show:['gut','organs','throat']},{name:'BRAIN AND EYES',show:['gut','organs','throat','brain']},{name:'BLOOD VESSELS',show:['gut','organs','throat','brain','vessels']},{name:'BONES',show:['gut','organs','throat','brain','vessels','bones']},{name:'MUSCLES AND TENDONS',show:['gut','organs','throat','brain','vessels','bones','muscles']}];let layer=6;
   const SX=SK_POS.x-0.7,SZ=SK_POS.z+1.45;LAB.solidBox(LAB.M.steel,SX,0.43,SZ,0.08,0.86,0.08);   // beside the stand, so it doesn't hide the model
   const sc=document.createElement('canvas');sc.width=256;sc.height=96;const stex=new THREE.CanvasTexture(sc);stex.magFilter=THREE.NearestFilter;
   const sign=new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.26),new THREE.MeshBasicMaterial({map:stex}));sign.position.set(SX-0.05,1.0,SZ);sign.rotation.y=-Math.PI/2;scene.add(sign);
@@ -3292,13 +3291,13 @@ const SKEL=(()=>{
   const ag=new THREE.ExtrudeGeometry(ash,{depth:0.05,bevelEnabled:false});ag.translate(0,0,-0.025);
   const arrows=[-1,1].map(d=>{const m=new THREE.Mesh(ag,outlined(new THREE.MeshLambertMaterial({color:0xffc21a,emissive:0x332200})));hull(m);m.position.set(SX-0.06,1.0,SZ+d*0.52);m.rotation.y=d>0?-Math.PI/2:Math.PI/2;   // points along +z or -z as you face the sign
     m.userData.d=d;m.userData.pulse=0;scene.add(m);return m});
-  function setLayer(i){layer=(i+LAYERS.length)%LAYERS.length;for(const m of group.children)if(m.userData.layer)m.visible=LAYERS[layer].show.includes(m.userData.layer);G2.root.visible=!LAYERS[layer].show.includes('fur');drawSign()}
+  function setLayer(i){layer=(i+LAYERS.length)%LAYERS.length;for(const m of group.children)if(m.userData.layer)m.visible=LAYERS[layer].show.includes(m.userData.layer);drawSign()}
   function press(a){setLayer(layer+a.userData.d);a.userData.pulse=0.25;tap(0.3)}
   const ray=new THREE.Raycaster(),_m2=new THREE.Vector2();
   canvas.addEventListener('mousedown',e=>{if(S.mode==='vr'||VIEW.mode==='ghost'&&false)return;if(document.pointerLockElement===canvas)_m2.set(0,0);else _m2.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
     ray.setFromCamera(_m2,camera);ray.far=8;const h=ray.intersectObjects(arrows)[0];if(h)press(h.object)});   // on a computer, click an arrow
   const was=[[false,false],[false,false]];
-  function step2(dt){if(FUR.G&&FUR.col!==myColor)recolorFur();   // you changed your colour
+  function step2(dt){
     for(const a of arrows){a.userData.pulse=Math.max(0,a.userData.pulse-dt);a.scale.setScalar(1+a.userData.pulse*0.8)}
     if(S.mode!=='vr')return;for(let i=0;i<2;i++){const h=hands[i];arrows.forEach((a,k)=>{const near=h.active&&h.last.distanceTo(a.position)<0.14;if(near&&!was[i][k])press(a);was[i][k]=near})}}   // in VR, touch an arrow with your hand
   drawSign();
@@ -3311,7 +3310,7 @@ const SKEL=(()=>{
     INNER=g;if(NPC.G&&!NPC.G.inner){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}if(!me.inner){me.inner=INNER.clone();me.body.add(me.inner)}}
   // ---------- mould each group, then colour it: base bone colours, darker in the cracks and hollows, a little blotchy, with skull seams
   const group=new THREE.Group();group.position.set(SK_POS.x,STAND,SK_POS.z);group.rotation.y=SK_YAW;group.scale.setScalar(3);scene.add(group);
-  G2.setFur(false);G2.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material=cloneMat(o.material);for(const m of Array.isArray(o.material)?o.material:[o.material]){m.transparent=true;m.opacity=0.16;m.depthWrite=false}o.renderOrder=2}});group.add(G2.root);buildFur();setLayer(layer);   // the monkey, see-through, so you see its bones inside
+  G2.setFur(false);G2.root.traverse(o=>{if(o.isMesh){o.castShadow=false;o.material=cloneMat(o.material);for(const m of Array.isArray(o.material)?o.material:[o.material]){m.transparent=true;m.opacity=0.16;m.depthWrite=false}o.renderOrder=2}});group.add(G2.root);setLayer(layer);   // the monkey, see-through, so you see its bones inside
   const mat=new THREE.MeshLambertMaterial({vertexColors:true}),_c=new THREE.Color(),_d=new THREE.Color(0x6e5233),_mk=new THREE.Color(0x3a0507),_tn=new THREE.Color(0x9a9488),_hl=new THREE.Color(0xc4453c),_lg=new THREE.Color(0x7a6a70),_rg=new THREE.Color(0xeee8dc),_vr=new THREE.Color(0xa01818),_wh=new THREE.Color(0xffffff),base={};for(const k in COL)base[k]=new THREE.Color(COL[k]);
   const noise=(x,y,z)=>Math.sin(x*61.7+y*13.1)*Math.sin(y*47.3+z*21.9)*Math.sin(z*39.7+x*27.3)+0.5*Math.sin(x*143+z*97)*Math.sin(y*131);
   async function build(name){let t0=performance.now();const {E,k,c,whole}=F[name],f=field(E,k,(x,y,z)=>VOL(x,y,z)+(name==='hands'?0.003:name==='muscHands'?0.0015:name.startsWith('musc')?0.0025:name==='organs'||name==='lungs'?0.028:name==='throat'?0.02:name==='brain'?0.004:0.006),!!whole);let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
@@ -3421,6 +3420,10 @@ renderer.setAnimationLoop((t,frame)=>{
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
   renderer.render(scene,camera);
 });
+{const B=document.querySelector('meta[name=grulla-build]')?.content;   // a newer copy on the site: out of VR it reloads at once; in VR it tells you, and updates when you leave
+  const check=async()=>{if(!B||location.hostname!=='grullavr.github.io'||window.__newBuild)return;try{const r=await fetch(location.pathname+'?build='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-1023'}}),t=(await r.text()).slice(0,4000),m=t.match(/name="grulla-build" content="([^"]+)"/);
+    if(m&&m[1]!==B){window.__newBuild=m[1];if(!renderer.xr.isPresenting)location.reload();else{PCS.msg='A NEW VERSION IS OUT: LEAVE VR TO UPDATE';drawScreen();renderer.xr.addEventListener('sessionend',()=>location.reload())}}}catch(e){}};
+  setTimeout(check,30000);setInterval(check,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})}
 window.__gameReady?.(async s=>{initAudio();try{await renderer.xr.setSession(s)}catch(e){console.warn(e)}});   // a headset waiting in VR on the loading screen: the game takes it over
 }
 </script>
