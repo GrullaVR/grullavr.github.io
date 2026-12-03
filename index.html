@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02n">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02o">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -1012,7 +1012,7 @@ function stepWorld(dt){mT+=dt;placeMovers();const me0=S.lastBody;
     if(t.left<=0&&(hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,t.bmin,t.bmax))||(Math.hypot(S.lastBody.x-t.bc.x,S.lastBody.z-t.bc.z)<0.45&&Math.abs(S.lastBody.y-t.bc.y)<0.7))){t.left=t.T;setGhosts(t,true);tap(0.9)}
     if(t.left>0){t.left-=dt;if(t.left<=0){t.left=0;setGhosts(t,false)}const sh=Math.ceil(t.left);if(sh!==t.shown){t.shown=sh;drawTimer(t);if(t.left>0)tap(0.25)}}}}
 function stepStartBtns(){for(const s of STARTB){const inn=hands.some(h=>(S.mode==='desktop'||h.active)&&inA(h.last,s.bmin,s.bmax))||(S.mode==='desktop'&&Math.hypot(S.lastBody.x-s.bc.x,S.lastBody.z-s.bc.z)<0.35&&Math.abs(S.lastBody.y-s.bc.y)<0.7);
-  if(inn&&!s.in){goTo(LEVELS[0]);tap(0.9)}s.in=inn}}   // the very start of the chart: level 1
+  if(inn&&!s.in){goTo(LBC_CP);tap(0.9)}s.in=inn}}   // the very start of the chart: level 1
 function setGhosts(t,on){for(const b of t.blocks){b.off=!on;b.mesh.visible=on;b.line.visible=b.fill.visible=!on}setGlow(t.mesh,on?GLOWR:GLOWG)}   // pressed: red until its blocks fade again
 function carry(dt){let cd=null,src=null;const g=S.groundBox;          // ride what you stand on or hold on to
   if(g&&g.mover&&g.dp.lengthSq()){cd=g.dp;src=g}
@@ -1032,7 +1032,7 @@ const RUN={on:false,armed:false,t0:0,last:0,maxLvl:1,mode:LS('grulla-mode')==='n
 const MODE_NAME={cp:'CHECKPOINTS',nocp:'NO CHECKPOINTS'};
 const BOARDS=['cp','nocp',...Array.from({length:NLV},(_,i)=>'l'+(i+1))],boardName=b=>b==='cp'?'CHECKPOINTS':b==='nocp'?'NO CHECKPOINTS':'LEVEL '+b.slice(1),curBoard=()=>RUN.kind==='lvl'?'l'+RUN.lvl:RUN.mode;   // the leaderboards: the full map with and without checkpoints, and each level on its own
 function bestOf(b){if(RUN.best[b]==null)RUN.best[b]=+LS('grulla-'+CV+'-best-'+b)||0;return RUN.best[b]}
-let LBC=null;   // the speedrun computer in the lobby (built further down)
+let LBC=null,LBC_CP=null;   // the speedrun computer in the lobby (built further down)
 const myId=LS('grulla-id')||(()=>{const id='p'+Math.random().toString(36).slice(2,12);LS('grulla-id',id);return id})();
 const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const wcv=document.createElement('canvas');wcv.width=320;wcv.height=128;const wtex=new THREE.CanvasTexture(wcv);wtex.colorSpace=THREE.SRGBColorSpace;
@@ -3554,6 +3554,7 @@ function makeComputer(o){const {par,X,Z,f,r,TOPY,KS:KS2,keys:KEY2,KR,KC,KU0,SW,S
   return {root,sc,screenFx,press,drawK,stepFill,fingers,keyAt,KB:KB2,KEYS:KEY2}}
 
 /* ---------- The speedrun computer: in the lobby against the north wall. LEADERBOARD: the top 50 of each board, and watch any of their runs as a hologram. SPEEDRUN: pick what the timer runs for ---------- */
+LBC_CP={name:'Speedrun computer',pos:V(-11,0.05,0.2+OUTZ),yaw:0};   // the BACK TO START buttons bring you here, facing the speedrun computer
 LBC=(()=>{const X=-11,Z=-0.95+OUTZ,C0=V(X,0,Z);
   const st={page:'LEADERBOARD',bi:0,sel:0,row:0,lvl:1,msg:''};
   const PC2=makeComputer({par:scene,X,Z,f:[0,-1],r:[1,0],TOPY:0.4,KS:0.075,KR:2,KC:10,KU0:-0.16,SW:0.8,SH:0.48,
