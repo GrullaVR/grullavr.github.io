@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02m">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02n">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -1050,6 +1050,11 @@ async function lbLoad(b){if(!FB){drawBoards();return}
       const mine=await (await fetch(fbUrl(m+'/'+lbId))).json().catch(()=>null);   // a best from before the board, or a faster one saved offline: send it now
       if(bestOf(m)&&!(mine&&typeof mine.t==='number'&&mine.t<=bestOf(m)+0.05))lbPut(m,bestOf(m))}LB.state='OK'}
   catch(e){LB.state='LEADERBOARD OFFLINE'}drawBoards()}
+const nameUrl=n=>FB.replace(/\/+$/,'')+'/names/'+n+'.json';   // each name, and the id of the one player who has it
+const fetchT=(u,o={},ms=4000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(u,Object.assign({},o,{signal:c.signal})).finally(()=>clearTimeout(t))};   // no answer in 4 seconds: give up
+async function nameFree(n){if(!FB)return 'unknown';try{const r=await fetchT(nameUrl(n));if(!r.ok)return 'unknown';const j=await r.json();return j&&j.id&&j.id!==myId?'taken':'free'}catch(e){return 'unknown'}}   // unknown: can't check right now (then the name is allowed, so nobody is ever stuck)
+async function claimName(n){if(!FB)return 'unknown';try{const r=await fetchT(nameUrl(n),{method:'PUT',body:JSON.stringify({id:myId,d:Date.now()})});if(r.ok){LS('grulla-name-reg',n);return 'ok'}
+  return (await nameFree(n))==='taken'?'taken':'unknown'}catch(e){return 'unknown'}}   // turned down: someone else has it, or names can't be checked yet
 function lbPut(m,t){if(!FB)return Promise.resolve();return fetch(fbUrl(m+'/'+lbId),{method:'PUT',body:JSON.stringify({n:(cleanName(myName)||'MONKE').slice(0,16),t:Math.round(t*10)/10,d:Date.now()})}).catch(()=>{})}
 function encGhost(d){const out=[],pv=new Array(11).fill(0);for(let i=0;i<d.length;i++){const k=i%11,v=Math.round(d[i]*100);out.push(v-pv[k]);pv[k]=v}return out.join(',')}   // a recorded run, small: each number as the change from the last one, in centimetres
 function decGhost(s){const a=String(s).split(',').map(Number);if(a.length<22||a.length%11||a.some(x=>!isFinite(x)))return null;const pv=new Array(11).fill(0);return a.map((x,i)=>{const k=i%11;pv[k]+=x;return pv[k]/100})}
@@ -3644,7 +3649,7 @@ const NAMER=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6;sc.background=new THR
   {const c=document.createElement('canvas');c.width=1024;c.height=300;const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,1024,300);g.strokeStyle='#1c1e21';g.lineWidth=10;g.strokeRect(14,14,996,272);
     pxText(g,'PICK YOUR NAME',512,100,70,'#1c1e21','center',940);pxText(g,'YOU ONLY PICK IT ONCE: IT IS YOURS FOR GOOD',512,200,30,'#1c1e21','center',940);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
     const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.6,0.76),new THREE.MeshBasicMaterial({map:t}));sign.position.set(0,2.45,-D/2+0.02);sc.add(sign)}   // the sign on the wall ahead
-  const st={buf:'',msg:'',confirm:false};const ROWS=[['1234567890',0,[{id:'DEL',w:2}]],['QWERTYUIOP',0.5,[]],['ASDFGHJKL',0.75,[{id:'ENTER',w:2.25}]],['ZXCVBNM',1.25,[]]],KEYS=[];
+  const st={buf:'',msg:'',confirm:false,busy:false};const ROWS=[['1234567890',0,[{id:'DEL',w:2}]],['QWERTYUIOP',0.5,[]],['ASDFGHJKL',0.75,[{id:'ENTER',w:2.25}]],['ZXCVBNM',1.25,[]]],KEYS=[];
   ROWS.forEach(([s,c0,extra],r)=>{let c=c0;for(const ch of s){KEYS.push({id:ch,r,c,w:1});c++}for(const e of extra){KEYS.push(Object.assign({r,c},e));c+=e.w}});   // just letters, numbers, DEL and ENTER
   const PC3=makeComputer({par:sc,X:0,Z:-0.45,f:[0,-1],r:[1,0],TOPY:0.82,KS:0.07,KR:4,KC:12,KU0:-0.15,X0:0.04,SW:0.9,SH:0.54,tableW:1.3,KU:100,kw:1280,kh:512,keys:KEYS,
     onPress:id=>{act(id);draw()},near:()=>true,canClick:()=>nameOn,eatClicks:true});   // a standing-height table: in a headset you stand in this room
@@ -3657,11 +3662,15 @@ const NAMER=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6;sc.background=new THR
     else{T('3 TO 12 LETTERS AND NUMBERS',512,304,WH,26,'center');T('YOU ONLY PICK IT ONCE',512,350,YE,26,'center');T('TYPE IT, THEN PRESS ENTER',512,396,DIM,22,'center')}
     if(st.msg){ring(24,532,976,58,RE,3);T(st.msg,512,561,RE,22,'center',930)}
     PC3.screenFx(g)}
-  function act(id){if(st.confirm){if(id==='ENTER')keep();else if(id==='DEL'){st.confirm=false;st.msg=''}return}   // asked once more before it's for good
+  function act(id){if(st.busy)return;   // waiting to hear whether the name is free
+    if(st.confirm){if(id==='ENTER')keep();else if(id==='DEL'){st.confirm=false;st.msg=''}return}   // asked once more before it's for good
     st.msg='';if(id==='DEL')st.buf=st.buf.slice(0,-1);
-    else if(id==='ENTER'){const why=NAME_RULES.problem(st.buf);if(why)st.msg=why;else st.confirm=true}
+    else if(id==='ENTER'){const why=NAME_RULES.problem(st.buf);if(why)st.msg=why;else{const n=st.buf;st.busy=true;st.msg='CHECKING NOBODY HAS IT...';
+      nameFree(n).then(r=>{st.busy=false;if(st.buf!==n)return;if(r==='taken')st.msg='SOMEONE ALREADY HAS THAT NAME. PICK ANOTHER ONE';else{st.msg='';st.confirm=true}draw()})}}
     else if(/^[A-Z0-9]$/.test(id)&&st.buf.length<12)st.buf+=id}
-  function keep(){setMyName(st.buf,true);nameSet=true;try{localStorage.setItem('grulla-name-set','1')}catch(e){}tap(1);close()}
+  function keep(){const n=st.buf;st.busy=true;st.msg='SAVING YOUR NAME...';draw();
+    claimName(n).then(r=>{st.busy=false;if(r==='taken'){st.confirm=false;st.msg='SOMEONE JUST TOOK THAT NAME. PICK ANOTHER ONE';draw();return}   // someone got there first
+      setMyName(n,true);nameSet=true;try{localStorage.setItem('grulla-name-set','1')}catch(e){}tap(1);close()})}
   let par=null,blinkT=0;const _c=new THREE.Vector3(),_h=new THREE.Vector3();
   function resetView(){rig.rotation.set(0,0,0);if(renderer.xr.isPresenting)rig.position.set(0,0,0.25);else rig.position.set(0,1.45,0.5);rig.updateMatrixWorld(true);if(!renderer.xr.isPresenting){camera.position.set(0,0,0);camera.lookAt(0,1.0,-0.6)}}   // in a headset you stand just in front of the keyboard; on a screen you look down at it
   function start(){par=me.root.parent;sc.add(me.root);hud.style.display='none';draw();resetView()}
@@ -3676,6 +3685,7 @@ const NAMER=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6;sc.background=new THR
     if(k){e.preventDefault();e.stopImmediatePropagation();PC3.press(k)}},true);   // or type on your own keyboard
   return {sc,step,start,st,act,press:PC3.press,keyAt:PC3.keyAt,KB:PC3.KB,KEYS}})();
 if(nameOn)NAMER.start();
+else if(nameSet&&LS('grulla-name-reg')!==myName)claimName(myName).then(r=>{if(r!=='taken')return;LS('grulla-name-set','');PCS.msg='SOMEONE ELSE HAS YOUR NAME: YOU PICK A NEW ONE NEXT TIME';drawScreen()});   // a name picked before names were kept: claim it now (if someone else has it, you pick again)
 /* ---------- Surfaces: everything in the world gets the same look as the monkeys' fur: small, blocky pixels of real-looking detail (stone, paint, wood, plants), picked by each surface's colour ---------- */
 const PX=(()=>{const N=128,NL=4,data=new Uint8Array(N*N*NL);let seed=90210;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
   const grid=f=>{const g=new Float32Array(f*f);for(let i=0;i<g.length;i++)g[i]=rnd();return g};   // a tiling grid of random values
