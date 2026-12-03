@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02g">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02m">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -197,6 +197,7 @@ const CFG={gravity:9.8,handRadius:0.05,maxArmLength:1.5,maxJumpSpeed:6.5,jumpMul
   releaseSpeed:0.03,                  // a hand moving away from a surface faster than this lets go
   floorGrip:0.002,                    // a resting hand keeps its grip on floors within this gap
   wallGrip:0.004,wallRelease:0.8,wallPull:0.015,wallHold:0.7,wallSlip:0.8,wallSlipAccel:3,wallSlipMax:1.5,   // wall: hold, then slide, then let go (seconds, m/s)
+  wallPush:1.1,pinchRelease:0.025,   // a hand moving this fast (m/s) on a wall is pushing off: it grips solidly, however long it's been there; pinching a pole: hands this much further apart than where they grip lets go
   unstickDistance:1,slideFactor:0.03,bodyRadius:0.17,bodyDrop:0.4,slopeLimit:40,headRadius:0.11,groundFriction:5,maxFall:20,
   handOffset:[0,0,-0.03],shadows:true};
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -369,7 +370,7 @@ addBox(0,-0.5,28+OUTZ,60,1,60,C.ground);
 for(const [x,z,sx,sz] of [[-17.5,-1.7,25,0.6],[17.5,-1.7,25,0.6],[0,57.7,60,0.6],[-29.7,28,0.6,60],[29.7,28,0.6,60]])blk(x,z+OUTZ,sx,1.6,sz,C.white);   // boundary walls; the gap north is where the chart leaves
 blk(0,30+OUTZ,6,0.12,6,C.white);                                   // start pad
 txt3d(LOBBY.txt,'DIFFICULTY CHART',V(10.6,1.6,-1.7+OUTZ),V(0,0,1),0.7,0xffffff,0x1d2a36);   // standing on the wall beside the way out
-const PC={x:1.2,z:115.47,top:0.54,f:[0,1],r:[-1,0]};          // the computer: in the lab, against the south wall beside the mirror. f: the way you face it, r: your right
+const PC={x:1.2,z:115.32,top:0.46,f:[0,1],r:[-1,0]};          // the computer: in the lab, on a table by the south wall beside the mirror. top: the table top. f: the way you face it, r: your right
 const pcW=(u,v)=>[PC.x+PC.f[0]*u+PC.r[0]*v,PC.z+PC.f[1]*u+PC.r[1]*v],pcL=(x,z)=>{const dx=x-PC.x,dz=z-PC.z;return [dx*PC.f[0]+dz*PC.f[1],dx*PC.r[0]+dz*PC.r[1]]},PC_RY=Math.atan2(-PC.f[1],PC.f[0]);   // its own frame: u away from you, v to your right
 
 /* ---------- The difficulty chart: twenty levels out from the north edge of the map, over the drop, sometimes up; something new as you go ---------- */
@@ -474,7 +475,7 @@ useArea(LOBBY);
     LEVELS.push(cpAt('LEVEL '+(L+1),o,yaw,V(o.x-1.8,y-0.5,o.z-1.8),V(o.x+1.8,y+1.6,o.z+1.8),{lvl:L+1}));
     if(L)startBtn(F,-0.9,1.45,y);   // a blue button by the edge: back to level 1
     {const bp=o.clone().addScaledVector(from,1.7).setY(y+3.48);txt3d(AREA.txt,LVN[L],bp,from,0.3,col,0xffffff);txt3d(AREA.txt,'LEVEL '+(L+1),bp.clone().setY(y+3.88),from,0.5,0xffffff,col)}   // 3D letters standing on the halo
-    for(const s of [-1,1]){const c=at(F,4+rnd()*6,s*(9+rnd()*6),y-5-rnd()*5),w=5+rnd()*5;SKY.push([c.x,c.y,c.z,w,1.6,w*0.7,0xffffff],[c.x+w*0.25,c.y+1,c.z,w*0.5,1.4,w*0.4,0xffffff])}   // clouds drifting by
+    for(const s of [-1,1]){const c=at(F,4+rnd()*6,s*(9+rnd()*6),y-5-rnd()*5),w=5+rnd()*5;void c,w}   // (the old block clouds: still worked out, so the course itself stays exactly the same, but no longer drawn)
     let u=1.8,side=1,vo=0,last=0,nS=0;                              // u: how far along; vo: how far the way has stepped sideways
     for(const e of PLAN[L]){const uS=u,Z={v0:vo,v1:vo,y0:y,y1:y},grow=(v,h)=>{Z.v0=Math.min(Z.v0,v);Z.v1=Math.max(Z.v1,v);Z.y0=Math.min(Z.y0,h);Z.y1=Math.max(Z.y1,h)};
       if(['s','sp','su','sz','pl','drop'].includes(e)){                                                        // stones: plain, pebbles, stairs, zig-zags, pillars, a leap down
@@ -557,15 +558,33 @@ function drawContinue(){const top=lvlBest>=NLV+1;setTxt(contLv,top?'THE TOP':'LE
 function reachLevel(n){if(n>lvlBest){lvlBest=n;try{localStorage.setItem('grulla-level',n)}catch(e){}drawContinue()}}
 floorPad(V(-7,0,7+OUTZ),0x1d2a36,()=>goTo(lvlBest>=NLV+1?TOP:LEVELS[lvlBest-1]));drawContinue();   // back out to the highest level you have reached
 
-for(let i=0;i<7;i++){const a=i/7*Math.PI*2+0.4,r=90+rnd()*60,x=Math.cos(a)*r,z=28+Math.sin(a)*r,y=38+rnd()*18,w=8+rnd()*8;
-  clouds.push([x,y,z,w,2.2,w*0.6,0xffffff],[x+w*0.3,y+1.4,z,w*0.5,2,w*0.45,0xffffff],[x-w*0.35,y+0.8,z+1,w*0.4,1.6,w*0.4,0xffffff])}
+for(let i=0;i<7;i++){const a=i/7*Math.PI*2+0.4,r=90+rnd()*60,x=Math.cos(a)*r,z=28+Math.sin(a)*r,y=38+rnd()*18,w=8+rnd()*8;void x,y,z,w}   // (the old block clouds, likewise)
 const WORLD_MAT=new THREE.MeshLambertMaterial({vertexColors:true,map:grid});
 for(const r of REG){const m=new THREE.Mesh(merged(r.solid),WORLD_MAT);m.castShadow=m.receiveShadow=true;scene.add(m);
   if(r.txt.length){const tm=new THREE.Mesh(merged(r.txt),TXT_MAT);tm.castShadow=true;scene.add(tm)}
   if(r.quads.length)scene.add(new THREE.Mesh(quadGeo(r.quads),SIGN_MAT));if(r.swirl.length)scene.add(new THREE.Mesh(quadGeo(r.swirl),SWIRL))}
 const LATE=[];function lateBlk(x,z,sx,sy,sz,col,y0=0){LATE.push([x,y0+sy/2,z,sx,sy,sz,col,0]);addCol({min:V(x-sx/2,y0,z-sz/2),max:V(x+sx/2,y0+sy,z+sz/2)})}   // blocks added after the map was merged: drawn together just before the game starts
-scene.add(new THREE.Mesh(merged(SKY),new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x9aa6b0,fog:false})));
-const cloudMesh=new THREE.Mesh(merged(clouds),new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x9aa6b0,fog:false}));scene.add(cloudMesh);
+if(SKY.length)scene.add(new THREE.Mesh(merged(SKY),new THREE.MeshLambertMaterial({vertexColors:true,emissive:0x9aa6b0,fog:false})));
+const cloudMesh=new THREE.Group();scene.add(cloudMesh);   // (the old block clouds are gone; this just keeps their spot)
+/* ---------- Clouds: soft, ordinary clouds high overhead, drifting with the wind. They stay above you wherever you are, even up the chart ---------- */
+const CLOUDS=(()=>{const texs=[],W=256,H=160;
+  for(let v=0;v<4;v++){let s=7919*(v+3);const r=()=>{s=(s*16807)%2147483647;return s/2147483647};const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+    for(let i=0;i<34;i++){const x=W*0.12+r()*W*0.76,k=Math.sin(Math.PI*(x-W*0.12)/(W*0.76)),top=H*0.72-k*H*(0.32+r()*0.2),y=top+r()*(H*0.72-top),rad=(14+r()*26)*(0.55+k*0.6);   // round puffs, piled highest in the middle
+      const gr=g.createRadialGradient(x,y,0,x,y,rad);gr.addColorStop(0,'rgba(255,255,255,0.9)');gr.addColorStop(0.5,'rgba(255,255,255,0.65)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,rad,0,7);g.fill()}
+    g.globalCompositeOperation='destination-out';const fb=g.createLinearGradient(0,H*0.66,0,H*0.84);fb.addColorStop(0,'rgba(0,0,0,0)');fb.addColorStop(1,'rgba(0,0,0,1)');g.fillStyle=fb;g.fillRect(0,0,W,H);   // a soft, flat bottom
+    g.globalCompositeOperation='source-atop';const sh=g.createLinearGradient(0,H*0.1,0,H*0.8);sh.addColorStop(0,'rgba(255,255,255,0)');sh.addColorStop(1,'rgba(140,155,178,0.6)');g.fillStyle=sh;g.fillRect(0,0,W,H);   // bright tops, grey-blue underneath
+    const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;texs.push(t)}
+  const mats=texs.map(t=>new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false,fog:false})),R=270,list=[],group=new THREE.Group();group.userData.noPx=true;scene.add(group);
+  let s=4242;const r=()=>{s=(s*16807)%2147483647;return s/2147483647};
+  for(let i=0;i<18;i++){const c={x:(r()*2-1)*R,z:(r()*2-1)*R,h:150+r()*80,sp:0.8+r()*0.4,parts:[]};   // 150 to 230 m above you
+    const w=70+r()*70,n=2+Math.floor(r()*3);for(let j=0;j<n;j++){const sp=new THREE.Sprite(mats[Math.floor(r()*4)]),ww=w*(j?0.55+r()*0.3:1);sp.scale.set(ww,ww*H/W,1);
+      sp.userData.o=[j?(r()*2-1)*w*0.45:0,j?r()*8-2:0,j?(r()*2-1)*w*0.3:0];group.add(sp);c.parts.push(sp)}list.push(c)}
+  const wind=V(1,0,0.35).normalize();let base=null;
+  function step(dt){const p=S.lastBody;if(!p)return;if(base===null)base=p.y;base+=(p.y-base)*Math.min(1,dt*0.08);   // the layer rises slowly as you climb
+    for(const c of list){c.x+=wind.x*3.5*c.sp*dt;c.z+=wind.z*3.5*c.sp*dt;   // drifting along
+      if(c.x-p.x>R)c.x-=2*R;else if(c.x-p.x<-R)c.x+=2*R;if(c.z-p.z>R)c.z-=2*R;else if(c.z-p.z<-R)c.z+=2*R;   // gone too far: it comes round again on the other side
+      for(const sp of c.parts){const o=sp.userData.o;sp.position.set(c.x+o[0],base+c.h+o[1],c.z+o[2])}}}
+  return {step,group,list}})();
 
 await window.__LY?.(0.3);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The Grulla model: every player wears it in their chosen fur colour ---------- */
@@ -893,13 +912,14 @@ const META_LINK=window.GRULLA_META||{org:'',worker:'',home:'https://grullavr.git
 const META_REQ=location.hostname==='grullavr.github.io'&&!!META_LINK.org;   // on the GitHub site you play as your Meta username, and only that
 const META_GATE=META_REQ&&META_LINK.required!==false;   // linking required to play (see window.GRULLA_META)
 let gateOn=false;try{gateOn=META_GATE&&!localStorage.getItem('grulla-meta')}catch(e){gateOn=META_GATE}   // not linked yet: you start in the white room
+let nameSet=false;try{nameSet=nameSet||localStorage.getItem('grulla-name-set')==='1'}catch(e){}let nameOn=!gateOn&&!nameSet;   // no name picked yet: you start in the name room, and pick it for good
 const metaBack=(()=>{const h=location.hash.slice(1);if(h.length<16)return null;let j=null;   // back from Meta's page: the address ends in # and Meta's answer
   try{let s=decodeURIComponent(h).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';j=JSON.parse(atob(s))}catch(e){try{const p=new URLSearchParams(h);if(p.get('code')||p.get('error'))j=Object.fromEntries(p)}catch(e2){}}
   if(!j||typeof j!=='object'||!(j.code||j.error))return null;history.replaceState(null,'',location.pathname+location.search);return j})();   // tidy the address so it isn't read as a server code
 let myRGB=toLv(FURS[0]),myName='';                            // your colour as red, green and blue levels 0-9, and your name
 try{const s9=(localStorage.getItem('grulla-rgb9')||'').split(',').map(Number),s=(localStorage.getItem('grulla-rgb')||'').split(',').map(Number),old=Number(localStorage.getItem('grulla-color'));
   if(s9.length===3&&s9.every(v=>Number.isInteger(v)&&v>=0&&v<=9))myRGB=s9;else if(s.length===3&&s.every(v=>v>=1&&v<=10))myRGB=toLv(s.map(v=>Math.round(v*25.5)).reduce((a,v)=>a*256+v,0));else if(FURS.includes(old))myRGB=toLv(old);   // (an older save, levels 1-10, carried over)
-  myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
+  myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ&&!nameSet){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
 if(!myName){myName='GRULLA'+Math.floor(100+Math.random()*900);try{localStorage.setItem('grulla-name',myName)}catch(e){}}   // a random name, kept: the same player keeps the same name
 let myColor=rgbHex(myRGB);
 const me=slimArms(makeGorilla(myColor,PLAYER_Q));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
@@ -1008,8 +1028,11 @@ const FB='https://grulla-c77a6-default-rtdb.firebaseio.com';   // the leaderboar
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){}return null};
 const CV='c3';   // course version: times and ghosts from an older, shorter course don't mix with this one
 const RUN={on:false,armed:false,t0:0,last:0,maxLvl:1,mode:LS('grulla-mode')==='nocp'?'nocp':'cp',lastMode:'cp',best:{cp:+LS('grulla-'+CV+'-best-cp')||0,nocp:+LS('grulla-'+CV+'-best-nocp')||0},
-  txt:'',doneT:-1e9,failT:-1e9,newBest:false,rec:[],recT:-1,ghost:null,gi:0,ghostT:0,modeIn:false};
+  txt:'',doneT:-1e9,failT:-1e9,newBest:false,rec:[],recT:-1,ghost:null,gi:0,ghostT:0,modeIn:false,kind:'full',lvl:1,board:'cp'};   // kind: the whole map, or one level (lvl)
 const MODE_NAME={cp:'CHECKPOINTS',nocp:'NO CHECKPOINTS'};
+const BOARDS=['cp','nocp',...Array.from({length:NLV},(_,i)=>'l'+(i+1))],boardName=b=>b==='cp'?'CHECKPOINTS':b==='nocp'?'NO CHECKPOINTS':'LEVEL '+b.slice(1),curBoard=()=>RUN.kind==='lvl'?'l'+RUN.lvl:RUN.mode;   // the leaderboards: the full map with and without checkpoints, and each level on its own
+function bestOf(b){if(RUN.best[b]==null)RUN.best[b]=+LS('grulla-'+CV+'-best-'+b)||0;return RUN.best[b]}
+let LBC=null;   // the speedrun computer in the lobby (built further down)
 const myId=LS('grulla-id')||(()=>{const id='p'+Math.random().toString(36).slice(2,12);LS('grulla-id',id);return id})();
 const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const wcv=document.createElement('canvas');wcv.width=320;wcv.height=128;const wtex=new THREE.CanvasTexture(wcv);wtex.colorSpace=THREE.SRGBColorSpace;
@@ -1017,35 +1040,22 @@ const watch=new THREE.Sprite(new THREE.SpriteMaterial({map:wtex,transparent:true
 function placeWatch(hw){const now=performance.now()/1000;if(!(RUN.on||RUN.armed||now-RUN.doneT<20||now-RUN.failT<4)||!(S.mode==='desktop'||hands[0].active))return;watch.position.copy(handPos(0,hw)).add(V(0,0.13,0));watch.visible=true}
 function drawWatch(top,main,col){const k=top+'|'+main+col;if(k===RUN.txt)return;RUN.txt=k;const g=wcv.getContext('2d');g.clearRect(0,0,320,128);g.fillStyle='#1d2a36';g.beginPath();g.roundRect(4,4,312,120,18);g.fill();
   pxText(g,top,160,30,18,'#9fb3c8','center',292);pxText(g,main,160,82,42,col,'center',292);wtex.needsUpdate=true}
-// the switch by level 1: checkpoints on or off for your next run
-lateBlk(-2.9,4.65+OUTZ,0.12,0.45,0.12,C.white);lateBlk(-2.9,4.35+OUTZ,0.06,1.0,0.06,C.white);
-addCol({min:V(-3.05,0.45,4.5+OUTZ),max:V(-2.75,0.57,4.8+OUTZ)});const modeBtn=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.3),outlined(new THREE.MeshLambertMaterial({color:GLOWG,emissive:0x1a7a35})));modeBtn.position.set(-2.9,0.51,4.65+OUTZ);modeBtn.userData.halo=new THREE.Mesh(modeBtn.geometry,new THREE.MeshBasicMaterial({color:GLOWG,transparent:true,opacity:0.3,depthWrite:false,blending:THREE.AdditiveBlending}));modeBtn.userData.halo.scale.setScalar(1.22);modeBtn.add(modeBtn.userData.halo);hull(modeBtn);
-const mcv=document.createElement('canvas');mcv.width=256;mcv.height=128;const mtex=new THREE.CanvasTexture(mcv);mtex.colorSpace=THREE.SRGBColorSpace;
-const mdk=new THREE.MeshLambertMaterial({color:0x1d2a36}),modePanel=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.45,0.05),[mdk,mdk,mdk,mdk,new THREE.MeshBasicMaterial({map:mtex}),mdk]);modePanel.position.set(-2.9,1.22,4.35+OUTZ);scene.add(modeBtn,modePanel);
-function drawMode(){const g=mcv.getContext('2d'),n=RUN.mode==='nocp';if(typeof setGlow==='function')setGlow(modeBtn,n?GLOWR:GLOWG);g.fillStyle=n?'#e0352b':'#2fb84f';g.fillRect(0,0,256,128);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
-  pxText(g,n?'NO CHECKPOINTS':'CHECKPOINTS ON',128,48,24,'#fff','center',236);pxText(g,'PRESS TO SWITCH',128,96,14,'#fff','center',236);mtex.needsUpdate=true}
-drawMode();
-function checkModeBtn(){const p=S.lastBody,inn=hands.some(h=>(S.mode==='desktop'||h.active)&&h.last.x>-3.12&&h.last.x<-2.68&&h.last.z>4.43+OUTZ&&h.last.z<4.87+OUTZ&&h.last.y>0.38&&h.last.y<0.7)||(Math.hypot(p.x+2.9,p.z-4.65-OUTZ)<0.45&&p.y<1.2);
-  if(inn&&!RUN.modeIn&&!RUN.on){RUN.mode=RUN.mode==='cp'?'nocp':'cp';LS('grulla-mode',RUN.mode);drawMode();tap(0.8);RUN.txt=''}RUN.modeIn=inn}
-// leaderboards: two boards on the north wall
-const LB={cp:[],nocp:[],state:FB?'LOADING...':'LEADERBOARD NOT SET UP YET'};
-const boards=['cp','nocp'].map((m,i)=>{const cv=document.createElement('canvas');cv.width=512;cv.height=384;const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
-  const dk=new THREE.MeshLambertMaterial({color:0x1d2a36}),mesh=new THREE.Mesh(new THREE.BoxGeometry(3.2,2.4,0.08),[dk,dk,dk,dk,new THREE.MeshBasicMaterial({map:tex}),dk]);
-  mesh.position.set(i?-9.3:-12.9,1.5,-1.36+OUTZ);scene.add(mesh);return {m,cv,tex}});
-function drawBoards(){for(const B of boards){const g=B.cv.getContext('2d'),list=LB[B.m];g.fillStyle='#1d2a36';g.fillRect(0,0,512,384);
-  g.fillStyle=B.m==='cp'?'#2fb84f':'#e0352b';g.fillRect(0,0,512,58);pxText(g,B.m==='cp'?'FASTEST - CHECKPOINTS':'FASTEST - NO CHECKPOINTS',256,30,22,'#fff','center',480);
-  if(!list.length)pxText(g,LB.state==='OK'?'NO RUNS YET - BE FIRST!':LB.state,256,190,18,'#9fb3c8','center',470);
-  list.slice(0,10).forEach((e,k)=>{const y=84+k*27,c=e.id===lbId?'#ffd60a':'#ffffff';pxText(g,(k+1)+'.',18,y,18,c);pxText(g,cleanName(e.n)||'MONKE',70,y,18,c,'left',290);pxText(g,fmtT(e.t),494,y,18,c,'right')});
-  const yb=RUN.best[B.m];pxText(g,'YOUR BEST: '+(yb?fmtT(yb):'-'),256,364,15,'#9fb3c8','center');B.tex.needsUpdate=true}}
+// leaderboards: kept here, shown on the speedrun computer in the lobby
+const LB={lists:{},at:{},state:FB?'LOADING...':'LEADERBOARD NOT SET UP YET'};
+function drawBoards(){if(LBC)LBC.draw()}
 const fbUrl=k=>FB.replace(/\/+$/,'')+'/lb/'+k+'.json',lbId=CV+'_'+myId;
-async function lbLoad(){if(!FB){drawBoards();return}
-  try{for(const m of ['cp','nocp']){const r=await fetch(fbUrl(m)+'?orderBy=%22t%22&limitToFirst=60');if(!r.ok)throw 0;const j=await r.json();
-      LB[m]=Object.entries(j&&typeof j==='object'?j:{}).map(([id,e])=>({id,n:e&&e.n,t:e&&e.t})).filter(e=>e.id.startsWith(CV+'_')&&typeof e.t==='number'&&isFinite(e.t)&&typeof e.n==='string').sort((a,b)=>a.t-b.t).slice(0,10);
+async function lbLoad(b){if(!FB){drawBoards();return}
+  try{for(const m of b?[b]:['cp','nocp']){const r=await fetch(fbUrl(m)+'?orderBy=%22t%22&limitToFirst=60');if(!r.ok)throw 0;const j=await r.json();   // the top 50 of a board
+      LB.lists[m]=Object.entries(j&&typeof j==='object'?j:{}).map(([id,e])=>({id,n:e&&e.n,t:e&&e.t})).filter(e=>e.id.startsWith(CV+'_')&&typeof e.t==='number'&&isFinite(e.t)&&typeof e.n==='string').sort((a,b)=>a.t-b.t).slice(0,50);LB.at[m]=performance.now();
       const mine=await (await fetch(fbUrl(m+'/'+lbId))).json().catch(()=>null);   // a best from before the board, or a faster one saved offline: send it now
-      if(RUN.best[m]&&!(mine&&typeof mine.t==='number'&&mine.t<=RUN.best[m]+0.05))lbPut(m,RUN.best[m])}LB.state='OK'}
+      if(bestOf(m)&&!(mine&&typeof mine.t==='number'&&mine.t<=bestOf(m)+0.05))lbPut(m,bestOf(m))}LB.state='OK'}
   catch(e){LB.state='LEADERBOARD OFFLINE'}drawBoards()}
 function lbPut(m,t){if(!FB)return Promise.resolve();return fetch(fbUrl(m+'/'+lbId),{method:'PUT',body:JSON.stringify({n:(cleanName(myName)||'MONKE').slice(0,16),t:Math.round(t*10)/10,d:Date.now()})}).catch(()=>{})}
-drawBoards();lbLoad();setInterval(()=>{if(!RUN.on)lbLoad()},60000);
+function encGhost(d){const out=[],pv=new Array(11).fill(0);for(let i=0;i<d.length;i++){const k=i%11,v=Math.round(d[i]*100);out.push(v-pv[k]);pv[k]=v}return out.join(',')}   // a recorded run, small: each number as the change from the last one, in centimetres
+function decGhost(s){const a=String(s).split(',').map(Number);if(a.length<22||a.length%11||a.some(x=>!isFinite(x)))return null;const pv=new Array(11).fill(0);return a.map((x,i)=>{const k=i%11;pv[k]+=x;return pv[k]/100})}
+function ghPut(m,t,rec,c){if(!FB||rec.length<22)return Promise.resolve();const s=encGhost(rec);if(s.length>590000)return Promise.resolve();   // your best run itself, so others can watch it as a hologram
+  return fetch(FB.replace(/\/+$/,'')+'/gh/'+m+'/'+lbId+'.json',{method:'PUT',body:JSON.stringify({t:Math.round(t*10)/10,c,g:s})}).catch(()=>{})}
+lbLoad();setInterval(()=>{if(RUN.on)return;lbLoad();const v=LBC&&LBC.viewing();if(v&&v!=='cp'&&v!=='nocp')lbLoad(v)},60000);
 // your best run, as a see-through ghost in your colour
 let ghostG=null;const _g1=V(),_g2=V(),_g3=V();
 function loadGhost(m){try{const g=JSON.parse(LS('grulla-'+CV+'-ghost-'+m)||'null');return g&&Array.isArray(g.d)&&g.d.length>=22&&g.d.length%11===0&&g.d.every(x=>typeof x==='number'&&isFinite(x))?g:null}catch(e){return null}}
@@ -1063,25 +1073,28 @@ function record(t){if(t-RUN.recT<0.1||RUN.rec.length>11*9000)return;RUN.recT=t;c
   RUN.rec.push(rd(t),rd(hw.x),rd(hw.y),rd(hw.z),rd(yaw),rd(l.x),rd(l.y),rd(l.z),rd(r.x),rd(r.y),rd(r.z))}
 function saveGhost(m,done,t){if(RUN.rec.length<22)return;const g=loadGhost(m);   // keep your fastest finished run; until you finish one, your furthest attempt
   if(done?(!g||!g.done||t<g.t):(!g||(!g.done&&RUN.maxLvl>(g.lvl||0))))LS('grulla-'+CV+'-ghost-'+m,JSON.stringify({c:myColor,d:RUN.rec,t,lvl:RUN.maxLvl,done}))}
-function stopRun(){if(!RUN.on)return;RUN.on=false;saveGhost(RUN.lastMode,false,performance.now()/1000-RUN.t0);hideGhost()}   // a run that ends without reaching the top
-function startRun(now){RUN.on=true;RUN.t0=now;RUN.armed=false;RUN.lastMode=RUN.mode;RUN.rec=[];RUN.recT=-1;RUN.maxLvl=1;RUN.newBest=false;RUN.failT=-1e9;RUN.doneT=-1e9;showGhost(RUN.mode);tap(0.6)}
-function finishRun(now){RUN.on=false;RUN.last=now-RUN.t0;RUN.doneT=now;const m=RUN.lastMode;RUN.ghostT=now+4;
-  RUN.maxLvl=NLV+1;saveGhost(m,true,RUN.last);
-  if(!RUN.best[m]||RUN.last<RUN.best[m]){RUN.best[m]=RUN.last;RUN.newBest=true;LS('grulla-'+CV+'-best-'+m,RUN.last);lbPut(m,RUN.last).then(lbLoad)}
+function stopRun(){if(!RUN.on)return;RUN.on=false;saveGhost(RUN.board,false,performance.now()/1000-RUN.t0);hideGhost();drawBoards()}   // a run that ends without reaching the top
+function startRun(now){RUN.on=true;RUN.t0=now;RUN.armed=false;RUN.lastMode=RUN.mode;RUN.board=curBoard();RUN.rec=[];RUN.recT=-1;RUN.maxLvl=RUN.kind==='lvl'?RUN.lvl:1;RUN.newBest=false;RUN.failT=-1e9;RUN.doneT=-1e9;showGhost(RUN.board);tap(0.6);drawBoards()}
+function finishRun(now){RUN.on=false;RUN.last=now-RUN.t0;RUN.doneT=now;const m=RUN.board;RUN.ghostT=now+4;
+  if(RUN.kind!=='lvl')RUN.maxLvl=NLV+1;saveGhost(m,true,RUN.last);
+  if(!bestOf(m)||RUN.last<bestOf(m)){RUN.best[m]=RUN.last;RUN.newBest=true;LS('grulla-'+CV+'-best-'+m,RUN.last);const rec=RUN.rec.slice(),t=RUN.last;lbPut(m,t).then(()=>ghPut(m,t,rec,myColor)).then(()=>lbLoad(m))}   // a new best: on the board, and the run itself for others to watch
   drawBoards();tap(1)}
-function failRun(){if(!RUN.on||RUN.lastMode!=='nocp')return;stopRun();RUN.failT=performance.now()/1000;S.cp=LEVELS[0]}   // no checkpoints: a fall sends you back to the start
-function stepRun(){const st=LEVELS[0],p=S.lastBody,now=performance.now()/1000;checkModeBtn();
-  if(S.cp===st&&inA(p,st.min,st.max)){stopRun();RUN.armed=true}                                    // at the start: ready to go
-  else if(RUN.armed&&!RUN.on&&S.cp===st&&p.z<st.min.z)startRun(now);                                  // off you go
+function failRun(){if(!RUN.on||RUN.board!=='nocp')return;stopRun();RUN.failT=performance.now()/1000;S.cp=LEVELS[0]}   // no checkpoints: a fall sends you back to the start
+function stepRun(){const p=S.lastBody,now=performance.now()/1000;
+  if(RUN.kind==='lvl'&&RUN.lvl!==1&&!RUN.on&&S.cp===LEVELS[0]){RUN.kind='full';RUN.txt='';drawBoards()}   // back at the very start: the full map again
+  const st=RUN.kind==='lvl'?LEVELS[RUN.lvl-1]:LEVELS[0],fin=RUN.kind==='lvl'&&RUN.lvl<NLV?LEVELS[RUN.lvl]:TOP;   // where this run starts, and where it ends
+  if(S.cp===st&&inA(p,st.min,st.max)){if(RUN.on)stopRun();if(!RUN.armed){RUN.armed=true;drawBoards()}}   // at the start: ready to go
+  else if(RUN.armed&&!RUN.on&&S.cp===st&&(RUN.kind==='lvl'||p.z<st.min.z))startRun(now);              // off you go
   else if(RUN.armed&&Math.hypot(p.x-st.pos.x,p.z-st.pos.z)>4)RUN.armed=false;                         // wandered off
   if(RUN.on&&(!S.cp||S.cp.lvl==null))stopRun();                                                     // back in the lobby: no run
+  if(RUN.on&&RUN.kind==='lvl'&&S.cp!==st&&S.cp!==fin)stopRun();                                    // a one-level run: anywhere else isn't this run
   if(RUN.on&&S.cp.lvl>RUN.maxLvl)RUN.maxLvl=S.cp.lvl;
-  if(RUN.on&&S.cp===TOP)finishRun(now);
+  if(RUN.on&&S.cp===fin)finishRun(now);
   if(RUN.on){record(now-RUN.t0);playGhost(now-RUN.t0)}else if(RUN.ghostT&&now>RUN.ghostT)hideGhost();
-  if(RUN.on)drawWatch(MODE_NAME[RUN.lastMode],fmtT(now-RUN.t0),'#8dffb0');
+  if(RUN.on)drawWatch(boardName(RUN.board),fmtT(now-RUN.t0),'#8dffb0');
   else if(now-RUN.failT<4)drawWatch('NO CHECKPOINTS','YOU FELL - AGAIN!','#ff8a80');
-  else if(now-RUN.doneT<20)drawWatch(RUN.newBest?'NEW BEST!':MODE_NAME[RUN.lastMode],fmtT(RUN.last),'#ffd60a');
-  else{const b=RUN.best[RUN.mode];drawWatch(MODE_NAME[RUN.mode],b?'BEST '+fmtT(b):'READY','#ffffff')}}
+  else if(now-RUN.doneT<20)drawWatch(RUN.newBest?'NEW BEST!':boardName(RUN.board),fmtT(RUN.last),'#ffd60a');
+  else{const cb=curBoard(),b=bestOf(cb);drawWatch(boardName(cb),b?'BEST '+fmtT(b):'READY','#ffffff')}}
 let curArea=null;
 function pickArea(p){let best=REG[0],bd=Infinity;for(const r of REG){const d=(p.x-r.c.x)**2+(p.z-r.c.z)**2;if(d<bd){bd=d;best=r}}   // sun, shadows and clouds follow you between areas
   if(best===curArea)return;curArea=best;sun.target.position.copy(best.c);sun.position.copy(sunDir).multiplyScalar(90).add(best.c);sun.target.updateMatrixWorld();
@@ -1124,7 +1137,7 @@ function storeVel(dt,touching){
 /* ---------- VR locomotion (Gorilla Locomotion method) ---------- */
 const isPole=b=>!!b&&b.max.y-b.min.y>0.6&&b.max.x-b.min.x<=1.0&&b.max.z-b.min.z<=1.0;   // something thin and upright you can wrap your hands round
 function poleOut(b,p,out){out.set(p.x-b.c.x,0,p.z-b.c.z);const l=out.length();if(l<1e-4)return out;return out.multiplyScalar(1/l)}   // straight out from the pole's middle, level
-const _pa=V(),_pb=V();
+const _pa=V(),_pb=V(),_pa2=V(),_pb2=V(),_pa3=V(),_pax=V();
 function pinchPole(){const [a,b]=hands;if(!(a.active&&b.active&&a.was&&b.was&&a.box&&a.box===b.box&&isPole(a.box)))return null;   // pinch climbing: both hands on one pole, on opposite sides of it
   return poleOut(a.box,a.last,_pa).dot(poleOut(a.box,b.last,_pb))<-0.3?a.box:null}
 function stepXR(dt,frame){
@@ -1159,35 +1172,39 @@ function stepXR(dt,frame){
   const onMv=h=>!!(h.box&&h.box.mover),wallHands=hands.filter(h=>h.active&&h.was&&isWall(h.n)&&!onMv(h)).length;
   const pp=pinchPole();   // both hands squeezing the same pole from opposite sides
   const pinch=!!pp||wallHands>1&&hands[0].n.dot(hands[1].n)<-0.5;          // squeezing a pole, or both walls of a shaft: no slipping
+  for(const h of hands){const s=h.active&&!h.reset?h.off.distanceTo(h.prevOff)/dt:0;h.spd=(h.spd||0)*0.5+s*0.5;h.push=h.spd>CFG.wallPush}   // how fast your real hand is moving: fast on a wall = pushing off it
+  let spread=0;const pAx=_pax;if(pp){target(hands[0],_pa2);target(hands[1],_pb2);pAx.copy(hands[1].last).sub(hands[0].last);pAx.y=0;pAx.normalize();   // pinching: how much further apart your hands are than where they grip (squeezing = less)
+    spread=_pb2.sub(_pa2).dot(pAx)-_pa3.copy(hands[1].last).sub(hands[0].last).dot(pAx)}
   hands.forEach((h,i)=>{h.coll=false;if(!h.active)return;target(h,cur);if(MON.on&&MON.hold[i])h.ghost=true;else if(h.ghost&&minGap(cur)>R+0.01)h.ghost=false;if(h.ghost){h.last.copy(cur);h.was=false;return}   // holding a body: this hand doesn't push you around
     const trav=_t.copy(cur).sub(h.last);
-    if(h.was){
+    if(h.was&&pp&&h.box===pp){if(spread>CFG.pinchRelease)return;poleOut(pp,h.last,h.n);first[i].copy(h.last).sub(cur)}   // squeezing a pole: held until you open your hands; the hand stays where it grips
+    else if(h.was){
       const out=trav.dot(h.n),handOut=_o.copy(h.off).sub(h.prevOff).dot(h.n);
       if(isWall(h.n))h.pull=Math.max(0,h.pull+handOut);                // how far your real hand has drawn back from the wall (shake doesn't add up)
       if(isWall(h.n)?(out>CFG.wallRelease*dt||h.pull>CFG.wallPull):out>CFG.releaseSpeed*dt)return;   // let go: hand really pulled back, or a fast push-off from a wall
       const r=sweep(h.last,trav,R,true,true);
       if(r.hit){if(r.n.lengthSq())h.n.copy(r.n);h.box=HIT}
-      if(pp&&h.box===pp)poleOut(pp,h.last,h.n);   // on a pole you're squeezing, the hand always pushes straight out from its middle: near a corner its face doesn't flip from one side to the next
-      else{const gap=minGap(h.last);if(!((h.n.y>0.6&&gap<R+CFG.floorGrip)||(isWall(h.n)&&gap<R+CFG.wallGrip)))return}
+      {const gap=minGap(h.last);if(!((h.n.y>0.6&&gap<R+CFG.floorGrip)||(isWall(h.n)&&gap<R+CFG.wallGrip)))return}
       if(isWall(h.n)&&!onMv(h)){                                      // wall grip: holds, then slides, then lets go (not the side of a moving block: that's a handhold)
-        if(!pinch)h.wallT+=dt*(wallHands>1?0.5:1);                    // two hands on walls tire half as fast
-        if(tired(h))return;
-        if(h.wallT>CFG.wallHold){const sp=Math.min(CFG.wallSlipMax,(h.wallT-CFG.wallHold)*CFG.wallSlipAccel);
+        if(!pinch&&!h.push)h.wallT+=dt*(wallHands>1?0.5:1);           // two hands on walls tire half as fast; a hand pushing off doesn't tire
+        if(tired(h)&&!h.push)return;                                  // a tired hand slides off, but a hard push still works: you can always jump off a wall
+        if(h.wallT>CFG.wallHold&&!h.push){const sp=Math.min(CFG.wallSlipMax,(h.wallT-CFG.wallHold)*CFG.wallSlipAccel);
           h.last.copy(sweep(h.last,V(0,-sp*dt,0),R,true).pos);if(Math.random()<0.2)buzz(h,0.08,15)}}
       first[i].copy(h.last).sub(cur);
     }else{
-      const r=sweep(h.last,trav,R,true,true);if(!r.hit||(isWall(r.n)&&tired(h)&&!(HIT&&HIT.mover)))return;
+      const r=sweep(h.last,trav,R,true,true);if(!r.hit||(isWall(r.n)&&tired(h)&&!h.push&&!(HIT&&HIT.mover)))return;
       h.n.copy(r.n);h.box=HIT;first[i].copy(r.pos).sub(cur);h.imp=trav.length()/dt;h.pull=0;
     }
     h.coll=true});
   const both=hands[0].coll&&hands[1].coll;
-  if(both&&(pp&&hands[0].box===pp&&hands[1].box===pp||isWall(hands[0].n)&&isWall(hands[1].n)&&hands[0].n.dot(hands[1].n)<-0.5))for(let i=0;i<2;i++)first[i].addScaledVector(hands[i].n,-first[i].dot(hands[i].n));   // pinching: pressing in doesn't move you
+  if(both&&pp&&hands[0].box===pp&&hands[1].box===pp){}   // pinching a pole: the body follows the middle of your two hands (squeezing both in evenly cancels out, so it doesn't shove you)
+  else if(both&&isWall(hands[0].n)&&isWall(hands[1].n)&&hands[0].n.dot(hands[1].n)<-0.5)for(let i=0;i<2;i++)first[i].addScaledVector(hands[i].n,-first[i].dot(hands[i].n));   // both walls of a shaft: pressing in doesn't move you
   if(hands[0].coll||hands[1].coll){S.vel.set(0,0,0);moveBody(both?first[0].add(first[1]).multiplyScalar(0.5):first[0].add(first[1]),dt,false)}
   // 3) final hand positions
   for(const h of hands){if(!h.active)continue;target(h,cur);if(h.ghost){h.last.copy(cur);continue}if(pp&&both&&h.coll&&h.box===pp)continue;   // squeezing a pole: both hands stay where they grip it
     const trav=cur.clone().sub(h.last);
     const r=sweep(h.last,trav,R,true,!both);
-    if(r.hit){h.last.copy(r.pos);if(!h.coll){if(isWall(r.n)&&tired(h))continue;h.n.copy(r.n);h.box=HIT;h.imp=trav.length()/dt;h.pull=0}h.coll=true}else h.last.copy(cur)}
+    if(r.hit){h.last.copy(r.pos);if(!h.coll){if(isWall(r.n)&&tired(h)&&!h.push)continue;h.n.copy(r.n);h.box=HIT;h.imp=trav.length()/dt;h.pull=0}h.coll=true}else h.last.copy(cur)}
   for(const h of hands)if(h.active&&!(h.coll&&isWall(h.n))&&(h.coll||minGap(h.last)>R+0.03))h.wallT=0;   // grip refills off the wall
   const onWall=hands.some(h=>h.active&&h.coll&&isWall(h.n)&&!onMv(h)),footing=S.grounded||hands.some(h=>h.active&&h.coll&&(h.n.y>0.6||onMv(h)));
   S.offWall=onWall?0:(S.offWall||0)+dt;if(onWall){const wh=hands.find(h=>h.active&&h.coll&&isWall(h.n)&&!onMv(h));(S.wallN||(S.wallN=V())).copy(wh.n);(S.wallP||(S.wallP=V())).copy(wh.last);S.wallD=_t.copy(S.lastBody).sub(S.wallP).dot(S.wallN)}
@@ -1248,7 +1265,7 @@ function camPose(){const hw=camera.getWorldPosition(V());_eu.setFromQuaternion(c
 function handPos(i,hw){const h=hands[i];return (S.mode==='desktop'||h.active)?h.last:V().copy(hw).add(V(i?0.25:-0.25,-0.9,0))}
 function setMyRGB(v){myRGB=v.map(lv);myColor=rgbHex(myRGB);me.setColor(myColor);try{localStorage.setItem('grulla-rgb9',myRGB.join(','))}catch(e){}drawScreen();drawKeys()}
 function setMyColor(c){setMyRGB(toLv(c));tap(0.5)}             // the C key
-function setMyName(n){myName=n;try{localStorage.setItem('grulla-name',n)}catch(e){}}
+function setMyName(n,force){if(nameSet&&!force)return;myName=n;try{localStorage.setItem('grulla-name',n)}catch(e){}}   // once you've picked your name it can't change
 function drawHands(){const gh=VIEW.mode==='ghost'&&S.mode!=='vr';me.root.visible=!spect&&!gh&&!PDEATH;watch.visible=false;if(spect||gh)return;const {hw,yaw}=camPose();placeWatch(hw);
   me.arms.forEach((a,i)=>{const vis=S.mode==='desktop'||hands[i].active||hands[i].tracked;a.up.visible=a.fo.visible=a.el.visible=a.sh.visible=a.hand.visible=vis;const lb=PL&&PL.limb[i];if(lb)for(const n of TAKE[lb])(n==='hand'?a.hand:a[n]).visible=false});
   poseMe(true);for(let i=0;i<2;i++)setCurl(me.arms[i].hand,me.arms[i].curl=fingerCurl(i))}
@@ -1456,16 +1473,17 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
   await ensureList();return true}
 
 /* ---------- The computer: a simple lab terminal. A row of fur colours, a keyboard, and three big buttons: NAME, CODE (join a server by its code) and RANDOM (join any open server) ---------- */
-const KS=0.085,KH=0.028,KBASE=0.012,ROWS=5,KW=15,KU=136,KB={u0:-ROWS/2*KS,u1:ROWS/2*KS,v0:-KW/2*KS,v1:KW/2*KS,y:PC.top+KBASE+KH},KEYS=[];   // 8.5 cm keys, 15 across, like a real keyboard: rows run away from you, keys left to right
+const KS=0.085,KH=0.028,KBASE=0.012,ROWS=5,KW=18.5,KU=136,KB={u0:-ROWS/2*KS,u1:ROWS/2*KS,v0:-KW/2*KS,v1:KW/2*KS,y:PC.top+KBASE+KH},KEYS=[];   // 8.5 cm keys, 15 across, like a real keyboard: rows run away from you, keys left to right
 [[{id:'ESC',dec:1,mod:1},...'1234567890'.split('').map(id=>({id})),{id:'-',dec:1},{id:'=',dec:1},{id:'DEL',w:2,mod:1}],
  [{id:'MIC',w:1.5,mod:1},...'QWERTYUIOP'.split('').map(id=>({id})),{id:'[',dec:1},{id:']',dec:1},{id:'\\',w:1.5,dec:1}],
  [{id:'COLOR',w:1.75,mode:1},...'ASDFGHJKL'.split('').map(id=>({id})),{id:';',dec:1},{id:"'",dec:1},{id:'ENTER',w:2.25,mod:1}],
- [{id:'NAME',w:2.25,mode:1},...'ZXCVBNM'.split('').map(id=>({id})),{id:',',dec:1},{id:'.',dec:1},{id:'/',dec:1},{id:'CODE',w:2.75,mode:1}],
- [{id:'META',w:3,mode:1},{id:'SPACE',w:7,dec:1,label:''},{id:'RANDOM',w:5,mode:1}]].forEach((row,r)=>{let c=0;for(const k of row){const w=k.w||1;KEYS.push(Object.assign({},k,{r,c,w}));c+=w}});   // (the grey keys only there to look right do nothing)
+ [...'ZXCVBNM'.split('').map(id=>({id})),{id:',',dec:1},{id:'.',dec:1},{id:'/',dec:1},{id:'CODE',w:5,mode:1}],
+ [{id:'SPACE',w:10,dec:1,label:''},{id:'RANDOM',w:5,mode:1}]].forEach((row,r)=>{let c=0;for(const k of row){const w=k.w||1;KEYS.push(Object.assign({},k,{r,c,w}));c+=w}});
+KEYS.push({id:'UP',arrow:0,mod:1,r:3,c:16.5,w:1},{id:'LEFT',arrow:3,mod:1,r:4,c:15.5,w:1},{id:'DOWN',arrow:2,mod:1,r:4,c:16.5,w:1},{id:'RIGHT',arrow:1,mod:1,r:4,c:17.5,w:1});   // the arrows, like a real keyboard's: up and down go through the list on the screen, left and right change the setting   // (the grey keys only there to look right do nothing)
 {const cs=[[KB.u0,KB.v0],[KB.u0,KB.v1],[KB.u1,KB.v0],[KB.u1,KB.v1]].map(([u,v])=>pcW(u,v)),xs=cs.map(p=>p[0]),zs=cs.map(p=>p[1]);addCol({min:V(Math.min(...xs),PC.top,Math.min(...zs)),max:V(Math.max(...xs),KB.y,Math.max(...zs))})}   // your hands rest on the key tops
 function keyAt(x,z){const [u,v]=pcL(x,z);if(u<KB.u0||u>KB.u1||v<KB.v0||v>KB.v1)return null;const r=Math.min(ROWS-1,Math.floor((KB.u1-u)/KS)),c=(v-KB.v0)/KS;return KEYS.find(k=>k.r===r&&c>=k.c&&c<k.c+k.w)||null}
-const KSIDE=k=>k.mod||k.mode?600:200;   // where on the picture each key's sides take their colour from
-const kcv=document.createElement('canvas');kcv.width=2048;kcv.height=1024;const ktx=new THREE.CanvasTexture(kcv);ktx.colorSpace=THREE.SRGBColorSpace;ktx.anisotropy=8;
+const KSIDE=k=>200;   // where on the picture each key's sides take their colour from
+const KTW=2560,kcv=document.createElement('canvas');kcv.width=KTW;kcv.height=1024;const ktx=new THREE.CanvasTexture(kcv);ktx.colorSpace=THREE.SRGBColorSpace;ktx.anisotropy=8;
 const CAP_GEO=(w,d)=>{const r=0.009,sh=new THREE.Shape(),x0=-w/2,z0=-d/2;sh.moveTo(x0+r,z0);sh.lineTo(-x0-r,z0);sh.quadraticCurveTo(-x0,z0,-x0,z0+r);sh.lineTo(-x0,-z0-r);sh.quadraticCurveTo(-x0,-z0,-x0-r,-z0);sh.lineTo(x0+r,-z0);sh.quadraticCurveTo(x0,-z0,x0,-z0-r);sh.lineTo(x0,z0+r);sh.quadraticCurveTo(x0,z0,x0+r,z0);   // a key cap: rounded corners, a soft bevel round the top
   const g=new THREE.ExtrudeGeometry(sh,{depth:KH-0.008,bevelEnabled:true,bevelThickness:0.004,bevelSize:0.003,bevelSegments:3,curveSegments:4});g.rotateX(-Math.PI/2);g.translate(0,0.004,0);
   const p=g.attributes.position,tp=0.0055;for(let i=0;i<p.count;i++){const t=Math.max(0,p.getY(i)/KH);p.setX(i,p.getX(i)*(1-2*tp*t/w));p.setZ(i,p.getZ(i)*(1-2*tp*t/d))}   // its sides lean in toward the top, like a real key's
@@ -1474,39 +1492,56 @@ const keyVerts=[],kbd=new THREE.Mesh((()=>{const pos=[],nor=[],uv=[];   // all t
   for(const k of KEYS){const kg=CAP_GEO(KS-0.011,k.w*KS-0.011),p=kg.attributes.position,n=kg.attributes.normal;let top=-1e9;for(let i=0;i<p.count;i++)top=Math.max(top,p.getY(i));
     const cu=KB.u1-(k.r+0.5)*KS,cv=KB.v0+(k.c+k.w/2)*KS;keyVerts.push([pos.length/3,p.count]);
     for(let i=0;i<p.count;i++){const u=p.getX(i)+cu,y=p.getY(i)+PC.top+KBASE,v=p.getZ(i)+cv;pos.push(u,y,v);nor.push(n.getX(i),n.getY(i),n.getZ(i));
-      if(n.getY(i)>0.7&&p.getY(i)>top-0.002)uv.push((v-KB.v0)/KS*KU/2048,1-(KB.u1-u)/KS*KU/1024);else uv.push(KSIDE(k)/2048,1-920/1024)}}   // the sides: the key's own plastic
+      if(n.getY(i)>0.7&&p.getY(i)>top-0.002)uv.push((v-KB.v0)/KS*KU/KTW,1-(KB.u1-u)/KS*KU/1024);else uv.push(KSIDE(k)/KTW,1-920/1024)}}   // the sides: the key's own plastic
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeBoundingSphere();return g})(),outlined(new THREE.MeshStandardMaterial({map:ktx,roughness:0.5,metalness:0})));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeBoundingSphere();return g})(),outlined(Object.assign(new THREE.MeshStandardMaterial({map:ktx,roughness:0.5,metalness:0}),{userData:{pxAmtSet:1.0}})));
 kbd.position.set(PC.x,0,PC.z);kbd.rotation.y=PC_RY;kbd.castShadow=false;scene.add(kbd);hull(kbd);
-{const cm=outlined(new THREE.MeshStandardMaterial({color:0x8f8778,roughness:0.62})),c=new THREE.Mesh(new THREE.BoxGeometry(KB.u1-KB.u0+0.05,KBASE+0.008,KB.v1-KB.v0+0.05),cm);c.position.set(PC.x,PC.top+(KBASE+0.008)/2,PC.z);c.rotation.y=PC_RY;scene.add(c);hull(c);   // the keyboard's case, the keys standing in it
-  const pl=new THREE.Mesh(new THREE.PlaneGeometry(KB.u1-KB.u0+0.004,KB.v1-KB.v0+0.004).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x3a3733,roughness:0.8}));pl.position.set(PC.x,PC.top+KBASE+0.0085,PC.z);pl.rotation.y=PC_RY;scene.add(pl)}   // dark between the keys
+{const cm=outlined(new THREE.MeshStandardMaterial({color:0x74777d,roughness:0.62})),c=new THREE.Mesh(new THREE.BoxGeometry(KB.u1-KB.u0+0.05,KBASE+0.008,KB.v1-KB.v0+0.05),cm);c.position.set(PC.x,PC.top+(KBASE+0.008)/2,PC.z);c.rotation.y=PC_RY;scene.add(c);hull(c);   // the keyboard's case, the keys standing in it
+  const pl=new THREE.Mesh(new THREE.PlaneGeometry(KB.u1-KB.u0+0.004,KB.v1-KB.v0+0.004).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x45484d,roughness:0.8}));pl.position.set(PC.x,PC.top+KBASE+0.0085,PC.z);pl.rotation.y=PC_RY;scene.add(pl)}   // dark between the keys
 const scv=document.createElement('canvas');scv.width=1024;scv.height=614;const stx=new THREE.CanvasTexture(scv);stx.colorSpace=THREE.SRGBColorSpace;stx.anisotropy=4;
-const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.3,0.78),new THREE.MeshBasicMaterial({map:stx}));scr.geometry.rotateY(-Math.PI/2);{const [x,z]=pcW(0.357,0);scr.position.set(x,1.0,z)}scr.rotation.y=PC_RY;scene.add(scr);   // faces you
-const PCS={mode:'NAME',buf:'',msg:'',hover:null,lit:null,count:-1,prevName:myName,sel:0};
+const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.1,0.66),new THREE.MeshBasicMaterial({map:stx}));scr.geometry.rotateY(-Math.PI/2);{const [x,z]=pcW(0.292,0);scr.position.set(x,PC.top+0.46,z)}scr.rotation.y=PC_RY;scene.add(scr);
+{const mon=new THREE.Group();mon.position.set(PC.x,0,PC.z);mon.rotation.y=PC_RY;scene.add(mon);   // the monitor: an old box monitor in light grey plastic, its screen set back in a thick frame, on two little feet; a cable runs round to the keyboard. (Its own frame: x away from you, z to your right)
+  const shell=outlined(new THREE.MeshLambertMaterial({color:0xd8d3c6}));Object.assign(shell.userData,{pxLayer:1,pxAmtSet:0.5});const dark=new THREE.MeshLambertMaterial({color:0x1b1c1f}),add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;mon.add(m);return m},B=(d,h,w)=>new THREE.BoxGeometry(d,h,w);
+  const SW=1.1,SH=0.66,F=0.08,FB=0.1,X0=0.27,X1=0.6,SY=PC.top+0.03+FB+SH/2,FD=0.06;   // the screen's size and middle height; the frame's width (deeper at the bottom); the front and back of the box
+  add(B(FD,F,SW+2*F),shell,X0+FD/2,SY+SH/2+F/2,0);add(B(FD,FB,SW+2*F),shell,X0+FD/2,SY-SH/2-FB/2,0);for(const s of [-1,1])add(B(FD,SH,F),shell,X0+FD/2,SY,s*(SW/2+F/2));   // the front frame
+  for(const [dy,dz,h,w] of [[SH/2+0.012,0,0.024,SW+0.048],[-SH/2-0.012,0,0.024,SW+0.048],[0,SW/2+0.012,SH,0.024],[0,-SW/2-0.012,SH,0.024]])add(B(0.03,h,w),dark,X0+0.028,SY+dy,dz);   // a dark lip round the glass, so the screen sits back in the case
+  add(B(X1-X0-FD,SH+F+FB-0.02,SW+2*F-0.02),shell,(X0+FD+X1)/2,SY+(F-FB)/2,0);   // the box itself: square, straight back
+  for(let k=0;k<6;k++)add(B(0.016,0.004,0.6),dark,X0+0.12+k*0.07,SY+SH/2+F-0.009,0);   // vent slots on top
+  for(const s of [-1,1])add(B(0.26,0.03,0.14),dark,(X0+X1)/2,PC.top+0.015,s*0.42);   // two feet
+  const by=SY-SH/2-FB/2;add(B(0.01,0.018,0.05),new THREE.MeshBasicMaterial({color:0x39ff7a}),X0-0.004,by,SW/2-0.02);   // the power light: on
+  const btn=new THREE.CylinderGeometry(0.016,0.016,0.012,14).rotateZ(Math.PI/2);for(let k=0;k<3;k++)add(btn,dark,X0-0.005,by,SW/2-0.1-k*0.055);   // three round knobs
+  {const c=document.createElement('canvas');c.width=256;c.height=48;const g2=c.getContext('2d');g2.fillStyle='#d8d3c6';g2.fillRect(0,0,256,48);pxText(g2,'GRULLA',128,24,30,'#55524a','center');const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+    const lab=new THREE.Mesh(new THREE.PlaneGeometry(0.3,0.056),new THREE.MeshBasicMaterial({map:t}));lab.geometry.rotateY(-Math.PI/2);lab.position.set(X0-0.003,by,0);mon.add(lab)}   // the maker's name, on the bottom of the frame
+  {const y=PC.top+0.008,pts=[[KB.u1+0.02,PC.top+0.018,0.3],[KB.u1+0.036,y,0.42],[0.255,y,0.6],[0.25,y,0.74],[0.32,y,0.8],[0.42,y,0.78],[0.47,PC.top+0.04,SW/2+F-0.004],[0.48,PC.top+0.07,SW/2+F-0.02]].map(p=>V(...p));
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),60,0.008,6),dark,0,0,0)}   // the cable: out of the back of the keyboard, round on the table, into the side of the monitor
+  const cs=[[X0,-SW/2-F],[X0,SW/2+F],[X1,-SW/2-F],[X1,SW/2+F]].map(([u,v])=>pcW(u,v)),xs=cs.map(p=>p[0]),zs=cs.map(p=>p[1]);addCol({min:V(Math.min(...xs),PC.top,Math.min(...zs)),max:V(Math.max(...xs),SY+SH/2+F,Math.max(...zs))})}   // your hands stop on it   // faces you
+const PCS={mode:'CODE',buf:'',msg:'',hover:null,lit:null,count:-1,prevName:myName,sel:0};
 const SHIFTED={1:'!',2:'@',3:'#',4:'$',5:'%',6:'^',7:'&',8:'*',9:'(',0:')','-':'_','=':'+','[':'{',']':'}','\\':'|',';':':',"'":'"',',':'<','.':'>','/':'?'},KLAB={DEL:'BACKSPACE',ESC:'ESC'};
-function drawKeys(){const g=kcv.getContext('2d'),U=KU,INK='#2b2926';g.fillStyle='#3a3733';g.fillRect(0,0,2048,1024);   // the key tops, one picture: cream letters, grey-beige keys round them, like an old office keyboard
-  g.fillStyle='#d6cebb';g.fillRect(0,816,400,208);g.fillStyle='#958e80';g.fillRect(400,816,400,208);   // the colours of the keys' sides
-  const led=(x,y,on,col)=>{g.fillStyle=on?col:'#5c574e';g.fillRect(x,y,22,9);if(on){g.fillStyle=col.replace(')',',0.3)').replace('rgb','rgba');g.fillRect(x-6,y-6,34,21)}};   // a little light set in the key
-  for(const k of KEYS){const x=k.c*U,y=k.r*U,w=k.w*U,h=U,cx=x+w/2,cy=y+h/2,hot=k.id===PCS.lit,hov=k.id===PCS.hover,dark=k.mod||k.mode;
-    g.fillStyle=dark?'#a29b8d':'#e5dfcf';g.fillRect(x,y,w,h);
-    const gr=g.createLinearGradient(0,y+18,0,y+h-18);gr.addColorStop(0,'rgba(0,0,0,0.13)');gr.addColorStop(0.35,'rgba(0,0,0,0.03)');gr.addColorStop(1,'rgba(255,255,255,0.12)');g.fillStyle=gr;g.fillRect(x,y,w,h);   // the dish in its top: shaded at the far edge, catching light at the near one
-    if(hot){g.fillStyle='rgba(0,0,0,0.2)';g.fillRect(x,y,w,h)}else if(hov){g.fillStyle='rgba(255,255,255,0.25)';g.fillRect(x,y,w,h)}
+function drawKeys(){const g=kcv.getContext('2d'),U=KU,INK='#25282d',INK2='#555a62';g.fillStyle='#5a5d63';g.fillRect(0,0,KTW,1024);   // the key tops, one picture: every key the same light grey, dark letters
+  g.fillStyle='#8d9096';g.fillRect(0,816,1200,208);   // the colour of the keys' sides, a little darker than their tops
+  const led=(x,y,on,col)=>{g.fillStyle=on?col:'#7d8086';g.fillRect(x,y,22,9);if(on){g.fillStyle=col.replace(')',',0.3)').replace('rgb','rgba');g.fillRect(x-6,y-6,34,21)}};   // a little light set in the key
+  for(const k of KEYS){const x=k.c*U,y=k.r*U,w=k.w*U,h=U,cx=x+w/2,cy=y+h/2,hot=k.id===PCS.lit,hov=k.id===PCS.hover;
+    g.fillStyle='#b3b6bb';g.fillRect(x,y,w,h);
+    const gr=g.createLinearGradient(0,y+18,0,y+h-18);gr.addColorStop(0,'rgba(0,0,0,0.14)');gr.addColorStop(0.35,'rgba(0,0,0,0.02)');gr.addColorStop(1,'rgba(255,255,255,0.16)');g.fillStyle=gr;g.fillRect(x,y,w,h);   // the dish in its top: shaded at the far edge, catching light at the near one
+    if(hot){g.fillStyle='rgba(0,0,0,0.18)';g.fillRect(x,y,w,h)}else if(hov){g.fillStyle='rgba(255,255,255,0.22)';g.fillRect(x,y,w,h)}
     const sh=SHIFTED[k.id];
     if(k.id.length===1&&!sh)pxText(g,k.id,cx,cy,44,INK,'center');   // a letter
-    else if(sh){pxText(g,sh,cx,cy-21,28,INK,'center');pxText(g,k.id,cx,cy+19,34,INK,'center')}   // numbers and marks: the shifted one above
-    else if(k.mode){pxText(g,k.id,cx,cy+6,30,INK,'center',w-50);if(k.id==='META')led(x+w-52,y+30,metaLinked(),'rgb(120,180,255)');else if(k.id==='COLOR')led(x+w-52,y+30,true,'rgb('+[myColor>>16&255,myColor>>8&255,myColor&255]+')');else if(k.id!=='RANDOM')led(x+w-52,y+30,PCS.mode===k.id,'rgb(120,255,150)')}   // META's light: blue while your name is your Meta username   // NAME / CODE / RANDOM, a light on the one you're typing
+    else if(sh){pxText(g,sh,cx,cy-21,28,INK2,'center');pxText(g,k.id,cx,cy+19,34,INK,'center')}   // numbers and marks: the shifted one above, lighter
+    else if(k.arrow!=null){g.save();g.translate(cx,cy);g.rotate(k.arrow*Math.PI/2);g.fillStyle=INK;g.fillRect(-3,-12,6,34);g.beginPath();g.moveTo(0,-30);g.lineTo(-14,-10);g.lineTo(14,-10);g.closePath();g.fill();g.restore()}   // an arrow: a line with a head, like a real arrow key
+    else if(k.id==='RANDOM'){pxText(g,'RANDOM',cx,cy-8,32,INK,'center');pxText(g,'HOLD 1 SEC',cx,cy+30,16,INK2,'center')}   // hold it down to go to a random server
+    else if(k.mode){pxText(g,k.id,cx,cy+6,30,INK,'center',w-50);if(k.id==='META')led(x+w-52,y+30,metaLinked(),'rgb(60,140,255)');else if(k.id==='COLOR')led(x+w-52,y+30,true,'rgb('+[myColor>>16&255,myColor>>8&255,myColor&255]+')');else led(x+w-52,y+30,PCS.mode===k.id,'rgb(40,220,100)')}   // META's light: blue while your name is your Meta username; NAME / CODE: a light on the one you're typing
     else if(k.label!==''){pxText(g,k.label||KLAB[k.id]||k.id,x+32,y+h-38,21,INK,'left',w-60);
-      if(k.id==='MIC')led(x+32,y+30,true,VOICE.muted?'rgb(255,90,70)':'rgb(120,255,150)')}}   // the others: a small word in the corner, like a real keyboard's; the mic's light shows red when it's off
+      if(k.id==='MIC')led(x+32,y+30,true,VOICE.muted?'rgb(235,60,50)':'rgb(40,220,100)')}}   // the others: a small word in the corner, like a real keyboard's; the mic's light shows red when it's off
   ktx.needsUpdate=true}
 const KDOWN=new Set();
 function keyDip(id,down){const i=KEYS.findIndex(k=>k.id===id);if(i<0||KDOWN.has(id)===down)return;down?KDOWN.add(id):KDOWN.delete(id);const [s,n]=keyVerts[i],p=kbd.geometry.attributes.position,dy=down?-0.01:0.01;for(let j=s;j<s+n;j++)p.setY(j,p.getY(j)+dy);p.needsUpdate=true}
 function pushKey(id){keyDip(id,true);setTimeout(()=>{const f=KF.get(id);if(!(f&&f.hold&&f.st==='fill'))keyDip(id,false)},150)}   // the key dips when pressed
 /* the light that fills a key as you press it: a quick sweep on every key; RANDOM has to be held down for a second while it fills */
-const KF=new Map(),HOLD_MS=1000,KFC={RANDOM:0xffe14d,CODE:0xff4d4d,COLOR:0xff9a1f,META:0x4da3ff},kFill=new THREE.Group();kFill.position.copy(kbd.position);kFill.rotation.y=PC_RY;scene.add(kFill);
-const kFillTex=(()=>{const c=document.createElement('canvas');c.width=4;c.height=64;const g=c.getContext('2d'),gr=g.createLinearGradient(0,0,0,64);gr.addColorStop(0,'rgba(255,255,255,0.35)');gr.addColorStop(0.85,'rgba(255,255,255,0.7)');gr.addColorStop(1,'rgba(255,255,255,1)');g.fillStyle=gr;g.fillRect(0,0,4,64);return new THREE.CanvasTexture(c)})();   // brightest at the front edge as it sweeps along
+const KF=new Map(),HOLD_MS=1000,KFC={},kFill=new THREE.Group();kFill.position.copy(kbd.position);kFill.rotation.y=PC_RY;scene.add(kFill);
+const kFillTex=(()=>{const c=document.createElement('canvas');c.width=64;c.height=4;const g=c.getContext('2d'),gr=g.createLinearGradient(64,0,0,0);gr.addColorStop(0,'rgba(255,255,255,0.4)');gr.addColorStop(0.85,'rgba(255,255,255,0.75)');gr.addColorStop(1,'rgba(255,255,255,1)');g.fillStyle=gr;g.fillRect(0,0,64,4);return new THREE.CanvasTexture(c)})();   // brightest at the front edge as it sweeps along
 function fillKey(id,dur,hold,hand=-1){const k=KEYS.find(k=>k.id===id);if(!k)return;let f=KF.get(id);
-  if(!f){const geo=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,0,0.5),m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:kFillTex,color:KFC[id]||0x39ff7a,transparent:true,depthWrite:false}));   // it grows from the key's left edge to its right
-    const w=k.w*KS-0.026;m.position.set(KB.u1-(k.r+0.5)*KS,0,KB.v0+k.c*KS+0.013);m.scale.set(KS-0.026,1,0.001);m.renderOrder=3;kFill.add(m);f={k,m,w};KF.set(id,f)}
+  if(!f){const geo=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(-0.5,0,0),m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:kFillTex,color:KFC[id]||0x39ff7a,transparent:true,depthWrite:false}));   // it grows from the key's top edge (the far one) down to its bottom edge
+    const w=KS-0.026;m.position.set(KB.u1-k.r*KS-0.013,0,KB.v0+(k.c+k.w/2)*KS);m.scale.set(0.001,1,k.w*KS-0.026);m.renderOrder=3;kFill.add(m);f={k,m,w};KF.set(id,f)}
   Object.assign(f,{st:'fill',t0:performance.now(),dur,hold,hand,q:0});f.m.visible=true;f.m.material.color.setHex(KFC[id]||0x39ff7a)}
 function keyHeld(f){if(f.hand<0)return mouseHeld&&(pcAim(mouseXY)||{}).id===f.k.id;const a=me.arms[f.hand];return !!(a&&a.down&&a.down.includes(f.k.id))}   // still pressed: the mouse button on it, or your finger on it
 function stepFills(){const now=performance.now();
@@ -1518,41 +1553,42 @@ function stepFills(){const now=performance.now();
       else if(p>=1){f.st='glow';f.t0=now}}
     if(f.st==='drain'){const p=Math.min(1,(now-f.t0)/220);s=f.from*(1-p);if(p>=1)f.m.visible=false}
     else if(f.st==='glow'){const p=Math.min(1,(now-f.t0)/(f.k.id==='RANDOM'?500:220));a=1-p;f.m.material.color.setHex(KFC[id]||0x39ff7a).lerp(_white,Math.max(0,0.6-p)*1.4);if(p>=1)f.m.visible=false}   // a white flash, then it fades
-    f.m.scale.z=Math.max(0.001,s*f.w);f.m.material.opacity=0.85*a;f.m.position.y=KB.y+0.0012-(KDOWN.has(id)?0.01:0)}}
+    f.m.scale.x=Math.max(0.001,s*f.w);f.m.material.opacity=0.85*a;f.m.position.y=KB.y+0.0012-(KDOWN.has(id)?0.01:0)}}
 const _white=new THREE.Color(0xffffff);
 function keyDown(id,hand=-1){   // a key goes down under your finger or the mouse
   if(id==='RANDOM'){if(net.busy){PCS.msg='STILL CONNECTING. WAIT A MOMENT';drawScreen();return}const f=KF.get(id);if(f&&f.st==='fill'&&f.hold)return;
     tap(0.3);keyDip(id,true);PCS.lit=id;fillKey(id,HOLD_MS,true,hand);PCS.msg='KEEP HOLDING RANDOM...';drawScreen();drawKeys();return}
   pcPress(id)}
-function drawScreen(){const g=scv.getContext('2d'),blink=Math.floor(performance.now()/500)%2,W=1024,H=614,hex=c=>'#'+c.toString(16).padStart(6,'0');   // a neat black screen with bright colours: green, yellow, orange, red and white
-  const GR='#39ff7a',YE='#ffe14d',OR='#ff9a1f',RE='#ff4d4d',WH='#ffffff',DIM='#8a8a8a',LINE='#262626';
-  const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)},hr=y=>box(32,y,960,2,LINE);
-  box(0,0,W,H,'#050505');
-  T(PCS.mode==='COLOR'?'YOUR COLOR':'GRULLA LAB COMPUTER',40,44,WH,30);
-  const vt=voiceText();if(vt)T(vt,984,44,VOICE.muted||MIC.denied?OR:GR,20,'right',400);   // the mic: green on, orange off
-  box(32,74,960,3,GR);
-  const [r,gg,b]=myRGB;
-  if(PCS.mode==='COLOR'){   // the colour screen: red, green and blue, each 0 to 9
-    box(48,104,300,300,hex(myColor));ring(48,104,300,300,WH,4);T('R'+r+' G'+gg+' B'+b,198,432,WH,30,'center');
-    [['R','RED',RE],['G','GREEN',GR],['B','BLUE','#4da3ff']].forEach(([k,name,col],i)=>{const y=100+i*112,on=PCS.sel===i,v=myRGB[i];
-      if(on)ring(380,y,612,100,col,3);T((on?'> ':'  ')+name,396,y+28,col,26);T(String(v),972,y+52,col,60,'right');
-      for(let j=0;j<10;j++){const x=420+j*44;if(j<=v)box(x,y+50,36,36,col);else ring(x,y+50,36,36,col,2);T(String(j),x+18,y+68,j<=v?'#050505':col,18,'center')}});
-    hr(462);T('PRESS R, G OR B TO PICK ONE. PRESS 0 TO 9 TO SET IT.',40,492,WH,24,'left',944);T('ENTER OR COLOR WHEN YOU ARE DONE',40,524,YE,24,'left',944)}
-  else{
-    const row=(lab,col,y,on)=>{T((on?'> ':'  ')+lab,40,y,on?col:col,34);if(on)box(32,y-26,6,52,col)};   // one line each: a coloured label, then its value
-    row('NAME',GR,124,PCS.mode==='NAME');T(myName+(PCS.mode==='NAME'&&blink&&!META_REQ?'_':''),300,124,WH,40,'left',560);if(metaLinked())T('META',984,124,'#4da3ff',20,'right');
-    hr(162);
-    row('COLOR',OR,198,false);box(300,176,44,44,hex(myColor));ring(300,176,44,44,WH,3);T('R'+r+' G'+gg+' B'+b,366,198,WH,30);T('PRESS COLOR TO CHANGE',984,198,OR,20,'right');
-    hr(236);
-    row('SERVER',YE,272,false);T(net.server||(net.denied?'OFFLINE':'CONNECTING...'),300,272,WH,36,'left',440);if(net.server)T(`${others.size+1}/${CAP} PLAYERS`,984,272,YE,22,'right');
-    hr(310);
-    row('CODE',RE,352,PCS.mode==='CODE');   // the code you're typing: ten boxes
-    for(let j=0;j<10;j++){const x=300+j*48,ch=PCS.buf[j]||'',cur=PCS.mode==='CODE'&&j===PCS.buf.length&&blink;ring(x,326,40,52,ch?WH:PCS.mode==='CODE'?RE:'#3a3a3a',2);if(ch)T(ch,x+20,352,WH,28,'center');else if(cur)box(x+10,366,20,4,RE)}
-    hr(400);
-    T(PCS.mode==='CODE'?'TYPE ANY CODE, 1 TO 10 LETTERS OR NUMBERS, THEN ENTER':META_REQ?'YOUR NAME IS YOUR META USERNAME':'TYPE YOUR NAME, THEN ENTER',40,428,WH,22,'left',944);
-    T(PCS.mode==='CODE'?'NOBODY THERE YET? YOU OPEN IT AND FRIENDS CAN JOIN':'CODE: JOIN ANY SERVER BY ITS CODE',40,462,PCS.mode==='CODE'?RE:DIM,22,'left',944);
-    T('RANDOM: A SERVER WITH PLAYERS',40,496,YE,22);T('META: YOUR META NAME',984,496,'#4da3ff',22,'right')}
-  if(PCS.msg){ring(32,540,960,56,YE,3);T(PCS.msg,512,568,YE,26,'center',920)}   // the latest news
+function drawScreen(){const g=scv.getContext('2d'),blink=Math.floor(performance.now()/500)%2,W=1024,H=614,hex=c=>'#'+c.toString(16).padStart(6,'0');   // a neat black screen: a title, the keys you can use down the left, the page you're on to the right; bright green, yellow, orange, red and white
+  const GR='#39ff7a',YE='#ffe14d',OR='#ff9a1f',RE='#ff4d4d',WH='#ffffff',BL='#4da3ff',DIM='#8a8a8a',LINE='#262626';
+  const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,f)=>{g.fillStyle=f;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)};
+  box(0,0,W,H,'#040504');
+  T('GRULLA OS',512,40,WH,36,'center');const vt=voiceText();T(myName,28,40,GR,18,'left',300);   // the title; your name on the left
+  T(net.server?'ONLINE':net.denied?'OFFLINE':'CONNECTING',996,40,net.server?GR:net.denied?RE:YE,18,'right',260);box(24,70,976,3,GR);
+  const [r,gg,b]=myRGB,page=PCS.mode;
+  const side=[['CODE',RE,''],['COLOR',OR,''],['MIC',VOICE.muted?OR:GR,VOICE.muted?'OFF':'ON'],['RANDOM',YE,'']];   // down the left: the list you go through with up and down, the one you're on marked
+  side.forEach(([id,col,tag],k)=>{const y=112+k*62,on=id===page;if(on){box(24,y-26,212,52,'#151715');box(24,y-26,6,52,col);T('>',40,y,col,26)}T(id,62,y,on?col:id==='RANDOM'?YE:WH,26,'left',130);if(tag)T(tag,228,y,col,16,'right')});
+  box(250,86,3,430,LINE);
+  const X0=274,X1=996,MID=(X0+X1)/2,row=(lab,col,y,val,vcol=WH,big=30)=>{T(lab,X0,y,col,24);if(val!=null)T(val,X1,y,vcol,big,'right',X1-X0-200);box(X0,y+22,X1-X0,2,LINE)};
+  if(page==='COLOR'){T('COLOR',MID,112,OR,34,'center');   // red, green and blue, each 0 to 9
+    box(X0,150,170,170,hex(myColor));ring(X0,150,170,170,WH,4);T('R'+r+' G'+gg+' B'+b,X0+85,344,WH,24,'center');
+    [['R','RED',RE],['G','GREEN',GR],['B','BLUE',BL]].forEach(([k,name,col],i)=>{const y=150+i*92,on=PCS.sel===i,v=myRGB[i],x0=X0+200;
+      if(on)ring(x0,y-6,X1-x0,84,col,3);T((on?'> ':'  ')+name,x0+14,y+18,col,22);T(String(v),X1-14,y+40,col,48,'right');
+      for(let j=0;j<10;j++){const x=x0+20+j*40;if(j<=v)box(x,y+38,32,32,col);else ring(x,y+38,32,32,col,2);T(String(j),x+16,y+54,j<=v?'#040504':col,16,'center')}});
+    T('LEFT AND RIGHT (OR 0 TO 9): SET IT',X0,452,WH,20,'left',X1-X0);T('ENTER: THE NEXT COLOR',X0,484,YE,20,'left',X1-X0)}
+  else if(page==='MIC'){T('MIC',MID,112,VOICE.muted?OR:GR,34,'center');   // your voice: on or off
+    const on=!VOICE.muted;T('<',MID-200,230,DIM,44,'center');T('>',MID+200,230,DIM,44,'center');ring(MID-150,190,300,80,on?GR:OR,4);T(on?'ON':'OFF',MID,230,on?GR:OR,52,'center');
+    if(vt)T(vt,MID,320,on?GR:OR,22,'center',X1-X0);T('LEFT: OFF    RIGHT: ON',X0,452,WH,20,'left',X1-X0);T('OTHER PLAYERS HEAR YOU WHEN IT IS ON',X0,484,DIM,20,'left',X1-X0)}
+  else if(page==='RANDOM'){T('RANDOM',MID,112,YE,34,'center');   // how to get to a random server
+    box(MID-130,170,260,90,'#b3b6bb');T('RANDOM',MID,203,'#25282d',30,'center');T('HOLD 1 SEC',MID,238,'#555a62',16,'center');
+    T('HOLD THE RANDOM KEY DOWN FOR 1 SECOND',X0,320,WH,20,'left',X1-X0);T('IT TAKES YOU TO A SERVER WITH PLAYERS, PICKED AT RANDOM',X0,356,DIM,20,'left',X1-X0);T('NOBODY ELSE ON? IT OPENS A NEW SERVER FOR YOU',X0,392,DIM,20,'left',X1-X0)}
+  else if(page==='CODE'){T('JOIN BY CODE',MID,112,RE,34,'center');   // the code you're typing: ten boxes
+    for(let j=0;j<10;j++){const x=MID-240+j*48,ch=PCS.buf[j]||'',cur=j===PCS.buf.length&&blink;ring(x,160,40,54,ch?WH:RE,2);if(ch)T(ch,x+20,187,WH,28,'center');else if(cur)box(x+10,200,20,4,RE)}
+    row('SERVER',YE,268,net.server||(net.denied?'OFFLINE':'CONNECTING...'));row('PLAYERS',YE,318,net.server?`${others.size+1}/${CAP}`:'-');
+    T('TYPE ANY CODE, 1 TO 10 LETTERS OR NUMBERS, THEN ENTER',X0,400,WH,19,'left',X1-X0);T('NOBODY THERE YET? YOU OPEN IT AND FRIENDS CAN JOIN',X0,432,RE,19,'left',X1-X0);T('ENTER WITH NO CODE: A RANDOM SERVER',X0,464,DIM,19,'left',X1-X0)}
+  if(PCS.msg){ring(24,532,976,58,YE,3);T(PCS.msg,512,561,YE,24,'center',930)}else T('UP/DOWN: PICK    LEFT/RIGHT: CHANGE    ENTER: NEXT',512,561,'#6a6a6a',18,'center',940)   // the latest news, or the keys to use
+  for(let y=0;y<H;y+=3){g.fillStyle='rgba(0,0,0,0.22)';g.fillRect(0,y,W,1)}   // faint lines across, like an old tube screen
+  const vg=g.createRadialGradient(W/2,H/2,H*0.35,W/2,H/2,W*0.62);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.55)');g.fillStyle=vg;g.fillRect(0,0,W,H);   // darker toward the corners
   stx.needsUpdate=true}
 function nameDone(){if(!myName)setMyName(PCS.prevName||'MONKE');PCS.prevName=myName}   // never leave an empty name
 async function goServer(code){if(net.busy)return;net.busy=true;PCS.msg='JOINING '+code+'...';drawScreen();
@@ -1562,25 +1598,32 @@ async function goRandom(){if(net.busy)return;net.busy=true;PCS.msg='FINDING A SE
   let code=null,fresh=false;if(net.join&&!net.denied){code=await joinRandom(true);   // a server with players in it, picked at random
     for(let i=0;i<3&&!code;i++){const c=newCode();if(await net.join(c,true)==='ok'){code=c;fresh=true}}}   // nobody else is on: open a new one
   net.busy=false;PCS.msg=code?(fresh?'NOBODY ELSE ON. NEW SERVER '+code:'YOU ARE IN '+code):net.denied?NO_ROOM:'COULD NOT CONNECT. TRY AGAIN';drawScreen()}
+const PAGES=['CODE','COLOR','MIC','RANDOM'];   // the list down the left of the screen (your name is picked once, in the name room)
+function goPage(p){if(PCS.mode===p)return;PCS.mode=p;PCS.msg='';if(p==='COLOR')PCS.sel=0;if(p==='CODE')PCS.buf=''}
 function pcPress(id,held){if(!held){tap(0.35);pushKey(id);fillKey(id,170,false);PCS.lit=id;setTimeout(()=>{if(PCS.lit===id){PCS.lit=null;drawKeys()}},160)}
-  const key=KEYS.find(k=>k.id===id);
-  if(id==='MIC'){voiceMute(!VOICE.muted);PCS.msg=VOICE.muted?'MIC OFF: NOBODY HEARS YOU':'MIC ON'}   // mute or unmute your voice                                  // a colour: wear it
-  else if(id==='COLOR'){if(PCS.mode==='NAME')nameDone();if(PCS.mode==='COLOR'){PCS.mode='NAME';PCS.msg='COLOR SAVED'}else{PCS.mode='COLOR';PCS.sel=0;PCS.msg=''}}   // the colour screen, and back
-  else if(PCS.mode==='COLOR'&&id!=='NAME'&&id!=='CODE'&&id!=='RANDOM'&&id!=='META'){   // red, green, blue: pick one with R, G or B, set it with 0-9
+  if(id==='OK')id='ENTER';   // the ENTER key by the arrows does what ENTER does
+  const P=PCS.mode,micSay=()=>{PCS.msg=VOICE.muted?'MIC OFF: NOBODY HEARS YOU':'MIC ON'};
+  if(id==='UP'||id==='DOWN')goPage(PAGES[(PAGES.indexOf(P)+(id==='UP'?PAGES.length-1:1))%PAGES.length]);   // up and down: through the list
+  else if(id==='LEFT'||id==='RIGHT'){const d=id==='RIGHT'?1:-1;   // left and right: change the setting you're on
+    if(P==='COLOR'){const v=[...myRGB];v[PCS.sel]=Math.max(0,Math.min(9,v[PCS.sel]+d));setMyRGB(v);PCS.msg=''}
+    else if(P==='MIC'){voiceMute(d<0);micSay()}
+    else PCS.msg=P==='CODE'?'TYPE ON THE KEYS. UP AND DOWN: THE NEXT SETTING':'UP AND DOWN: THE NEXT SETTING'}
+  else if(id==='MIC'){voiceMute(!VOICE.muted);micSay()}   // mute or unmute your voice
+  else if(id==='COLOR'){if(P==='COLOR'){goPage('CODE');PCS.msg='COLOR SAVED'}else goPage('COLOR')}   // the colour page, and back
+  else if(id==='CODE'){goPage('CODE');PCS.buf=''}
+  else if(id==='RANDOM')goRandom();
+  else if(P==='COLOR'){   // red, green, blue: pick one with R, G or B (or ENTER for the next), set it with 0-9 or the arrows
     if(id==='R'||id==='G'||id==='B')PCS.sel='RGB'.indexOf(id);
     else if(/^[0-9]$/.test(id)){const v=[...myRGB];v[PCS.sel]=+id;setMyRGB(v);PCS.sel=(PCS.sel+1)%3;PCS.msg=''}
+    else if(id==='ENTER')PCS.sel=(PCS.sel+1)%3;
     else if(id==='DEL')PCS.sel=(PCS.sel+2)%3;
-    else if(id==='ENTER'||id==='ESC'){PCS.mode='NAME';PCS.msg='COLOR SAVED'}}
-  else if(id==='NAME'){if(PCS.mode==='NAME')nameDone();PCS.mode='NAME';PCS.msg=''}
-  else if(id==='CODE'){if(PCS.mode==='NAME')nameDone();PCS.mode='CODE';PCS.buf='';PCS.msg=''}
-  else if(id==='RANDOM'){if(PCS.mode==='NAME')nameDone();goRandom()}
-  else if(id==='META'){if(PCS.mode==='NAME')nameDone();metaLink()}   // use your Meta username as your name
-  else if(PCS.mode==='CODE'){                                     // a server code: type it and press enter (no code + enter = a random server)
+    else if(id==='ESC'){goPage('CODE');PCS.msg='COLOR SAVED'}}
+  else if(P==='MIC'){if(id==='ENTER'){voiceMute(!VOICE.muted);micSay()}}
+  else if(P==='RANDOM'){if(id==='ENTER')PCS.msg='HOLD THE RANDOM KEY DOWN FOR 1 SECOND'}
+  else if(P==='CODE'){                                     // a server code: type it and press enter (no code + enter = a random server)
     if(id==='ENTER'){if(!PCS.buf)goRandom();else if(codeOk(PCS.buf))goServer(PCS.buf);else PCS.msg='A CODE IS 1 TO 10 LETTERS OR NUMBERS'}
     else if(id==='DEL')PCS.buf=PCS.buf.slice(0,-1);
     else if(/^[A-Z0-9]$/.test(id)&&PCS.buf.length<10)PCS.buf+=id}
-  else if(META_REQ){if(id==='ENTER'||id==='DEL'||/^[A-Z0-9]$/.test(id))PCS.msg='HERE YOUR NAME IS YOUR META USERNAME'}   // on the GitHub site the name can't be typed over
-  else{if(id==='ENTER'){nameDone();PCS.msg='NAME SAVED'}else if(id==='DEL')setMyName(myName.slice(0,-1));else if(/^[A-Z0-9]$/.test(id)&&myName.length<12)setMyName(myName+id)}   // your name
   drawScreen();drawKeys()}
 function metaLinked(){const m=LS('grulla-meta');return !!m&&m===myName}
 function metaSay(m){PCS.msg=m;if(gateOn)gateSay(m)}
@@ -1747,7 +1790,8 @@ const LAB=(()=>{
   box(M.teal,-4.6,1.3,Z1-0.03,1.16,2.6,0.04);box(M.teal,-3.4,1.3,Z1-0.03,1.16,2.6,0.04);box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ffffff',0.6,0.24);ex.position.set(-4,3.0,Z1-0.02);ex.rotation.y=Math.PI;scene.add(ex)}
   put(BOX,M.col,0,H/2+0.25,(Z0+Z1)/2,0,0,0,X1-X0+1.2,H+0.9,Z1-Z0+1.2);   // the building, seen from outside
   // the terminal's desk and screen casing (the keys and screen come from the computer's own code)
-  {const pb=(fn,mat,u,y,v,du,h,dv)=>{const [x,z]=pcW(u,v),ax=Math.abs(PC.f[0])>0.5;fn(mat,x,y,z,ax?du:dv,h,ax?dv:du)};pb(solidBox,M.cab,0,PC.top/2-0.015,0,0.72,PC.top-0.03,1.36);pb(box,M.resin,0,PC.top-0.015,0,0.76,0.03,1.42);pb(solidBox,M.painted,0.44,PC.top+0.5,0,0.1,1.0,1.48)}
+  {const pb=(fn,mat,u,y,v,du,h,dv)=>{const [x,z]=pcW(u,v),ax=Math.abs(PC.f[0])>0.5;fn(mat,x,y,z,ax?du:dv,h,ax?dv:du)};const TW=L(0x9aa1a7);Object.assign(TW.userData,{pxLayer:1,pxAmtSet:0.6});pb(solidBox,TW,0.16,PC.top-0.02,0,1.0,0.04,1.8);for(const u of [-0.29,0.61])for(const v of [-0.84,0.84])pb(box,TW,u,(PC.top-0.04)/2,v,0.05,PC.top-0.04,0.05);   // a plain metal table on four legs
+    pb(box,TW,0.16,PC.top-0.07,0,0.9,0.06,1.7)}   // the rail under its top
   function worldUV(g,ts){const p=g.attributes.position,n=g.attributes.normal,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),ax=Math.abs(n.getX(i)),ay=Math.abs(n.getY(i)),az=Math.abs(n.getZ(i));
     if(ay>=ax&&ay>=az)uv.setXY(i,x/ts[0],z/ts[1]);else if(ax>=az)uv.setXY(i,z/ts[0],y/ts[1]);else uv.setXY(i,x/ts[0],y/ts[1])}}
   function finish(){for(const [mat,Ls] of PARTS){if(!Ls.length)continue;const g=mergeGeometries(Ls,false);if(mat.userData.ts)worldUV(g,mat.userData.ts);g.computeBoundingSphere();const m=new THREE.Mesh(g,mat);
@@ -3396,7 +3440,7 @@ const VFX=(()=>{const glowTex=(()=>{const c=document.createElement('canvas');c.w
   return {step}})();
 LAB.finish();
 await window.__LY?.(0.95);
-if(!gateOn)startNet();   // online play, once everything is built
+if(!gateOn&&!nameOn)startNet();   // online play, once everything is built (and you have a name)
 /* ---------- The white room: on the GitHub site you play as your Meta username, so the first time you wait here until you've linked it ---------- */
 const GATE=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6,BZ=-0.85,BY=0.95;sc.background=new THREE.Color(0xffffff);
   sc.add(new THREE.HemisphereLight(0xffffff,0xececec,2.7));const sun=new THREE.DirectionalLight(0xffffff,0.6);sun.position.set(1.5,4,2.5);sc.add(sun);
@@ -3434,6 +3478,204 @@ function gateOpen(){if(!gateOn)return;gateOn=false;GATE.open()}
 if(gateOn){GATE.start();if(!metaBack)GATE.say('PRESS OK TO LINK YOUR META ACCOUNT')}   // (a new player was already sent to Meta's page once, by the loading screen)
 if(metaBack)metaFinish(metaBack);   // back from Meta: turn its answer into your name
 
+/* ---------- A small computer like the lab's: a wooden table, a box monitor with a cable to its keyboard, light grey keys that fill from the top when pressed. Used by the speedrun computer in the lobby and the computer in the name room ---------- */
+function makeComputer(o){const {par,X,Z,f,r,TOPY,KS:KS2,keys:KEY2,KR,KC,KU0,SW,SH}=o,RY=Math.atan2(-f[1],f[0]),solid=par===scene;   // its own frame: u away from you, v to your right
+  const W=(u,v)=>[X+f[0]*u+r[0]*v,Z+f[1]*u+r[1]*v],Lc=(x,z)=>{const dx=x-X,dz=z-Z;return [dx*f[0]+dz*f[1],dx*r[0]+dz*r[1]]};
+  const root=new THREE.Group();root.position.set(X,0,Z);root.rotation.y=RY;par.add(root);
+  const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;root.add(m);return m},B=(d,h,w)=>new THREE.BoxGeometry(d,h,w);
+  const colAt=(u0,u1,v0,v1,y0,y1)=>{if(!solid)return;const cs=[[u0,v0],[u0,v1],[u1,v0],[u1,v1]].map(([u,v])=>W(u,v)),xs=cs.map(p=>p[0]),zs=cs.map(p=>p[1]);addCol({min:V(Math.min(...xs),y0,Math.min(...zs)),max:V(Math.max(...xs),y1,Math.max(...zs))})};
+  const TW=o.tableW||1.2,TD=0.7;
+  // the table: wood, four legs
+  const wood=outlined(new THREE.MeshLambertMaterial({color:0x6e4a2c}));
+  add(B(TD,0.04,TW),wood,0.05,TOPY-0.02,0);for(const u of [-0.26,0.36])for(const v of [-TW/2+0.05,TW/2-0.05])add(B(0.045,TOPY-0.04,0.045),wood,u,(TOPY-0.04)/2,v);add(B(0.6,0.05,TW-0.1),wood,0.05,TOPY-0.065,0);
+  colAt(-0.3,0.4,-TW/2,TW/2,0,TOPY);
+  // the keyboard
+  const KB2={u0:KU0-KR/2*KS2,u1:KU0+KR/2*KS2,v0:-KC/2*KS2,v1:KC/2*KS2,y:TOPY+KBASE+KH},KU2=o.KU||96,KWpx=o.kw||1024,KHpx=o.kh||256,SIDE_Y=KR*KU2+8;
+  const kc=document.createElement('canvas');kc.width=KWpx;kc.height=KHpx;const kt=new THREE.CanvasTexture(kc);kt.colorSpace=THREE.SRGBColorSpace;kt.anisotropy=8;
+  const kv=[],kmesh=new THREE.Mesh((()=>{const pos=[],nor=[],uv=[];
+    for(const k of KEY2){const kg=CAP_GEO(KS2-0.011,k.w*KS2-0.011),p=kg.attributes.position,n=kg.attributes.normal;let top=-1e9;for(let i=0;i<p.count;i++)top=Math.max(top,p.getY(i));
+      const cu=KB2.u1-(k.r+0.5)*KS2,cv=KB2.v0+(k.c+k.w/2)*KS2;kv.push([pos.length/3,p.count]);
+      for(let i=0;i<p.count;i++){const u=p.getX(i)+cu,y=p.getY(i)+TOPY+KBASE,v=p.getZ(i)+cv;pos.push(u,y,v);nor.push(n.getX(i),n.getY(i),n.getZ(i));
+        if(n.getY(i)>0.7&&p.getY(i)>top-0.002)uv.push((v-KB2.v0)/KS2*KU2/KWpx,1-(KB2.u1-u)/KS2*KU2/KHpx);else uv.push(100/KWpx,1-(SIDE_Y+20)/KHpx)}}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeBoundingSphere();return g})(),
+    outlined(Object.assign(new THREE.MeshStandardMaterial({map:kt,roughness:0.5,metalness:0}),{userData:{pxAmtSet:1.0}})));kmesh.castShadow=false;root.add(kmesh);if(solid)hull(kmesh);
+  {const cm=outlined(new THREE.MeshStandardMaterial({color:0x74777d,roughness:0.62})),c=add(B(KB2.u1-KB2.u0+0.04,KBASE+0.008,KB2.v1-KB2.v0+0.04),cm,KU0,TOPY+(KBASE+0.008)/2,0);if(solid)hull(c);
+    add(new THREE.PlaneGeometry(KB2.u1-KB2.u0+0.004,KB2.v1-KB2.v0+0.004).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x45484d,roughness:0.8}),KU0,TOPY+KBASE+0.0085,0)}   // the case under the keys, dark between them
+  colAt(KB2.u0-0.02,KB2.u1+0.02,KB2.v0-0.02,KB2.v1+0.02,TOPY,KB2.y);
+  const keyAt=(x,z)=>{const [u,v]=Lc(x,z);if(u<KB2.u0||u>KB2.u1||v<KB2.v0||v>KB2.v1)return null;const rr=Math.min(KR-1,Math.floor((KB2.u1-u)/KS2)),c=(v-KB2.v0)/KS2;return KEY2.find(k=>k.r===rr&&c>=k.c&&c<k.c+k.w)||null};
+  const S2={lit:null};
+  function drawK(){const g=kc.getContext('2d'),U=KU2,INK='#25282d',big=U>=100;g.fillStyle='#5a5d63';g.fillRect(0,0,KWpx,KHpx);g.fillStyle='#8d9096';g.fillRect(0,SIDE_Y,400,KHpx-SIDE_Y);   // the same keys as the lab's: light grey, dark letters
+    for(const k of KEY2){const x=k.c*U,y=k.r*U,w=k.w*U,h=U,cx=x+w/2,cy=y+h/2;g.fillStyle='#b3b6bb';g.fillRect(x,y,w,h);
+      const gr=g.createLinearGradient(0,y+12,0,y+h-12);gr.addColorStop(0,'rgba(0,0,0,0.14)');gr.addColorStop(0.35,'rgba(0,0,0,0.02)');gr.addColorStop(1,'rgba(255,255,255,0.16)');g.fillStyle=gr;g.fillRect(x,y,w,h);
+      if(k.id===S2.lit){g.fillStyle='rgba(0,0,0,0.18)';g.fillRect(x,y,w,h)}
+      if(k.arrow!=null){g.save();g.translate(cx,cy);g.rotate(k.arrow*Math.PI/2);g.fillStyle=INK;g.fillRect(-2,-8,4,24);g.beginPath();g.moveTo(0,-21);g.lineTo(-10,-7);g.lineTo(10,-7);g.closePath();g.fill();g.restore()}   // an arrow, like a real arrow key
+      else{const lab=k.label||k.id,one=lab.length===1;pxText(g,lab,cx-(k.mode?10:0),cy,one?(big?44:32):(k.mode?22:24),INK,'center',w-(k.mode?60:30));if(k.mode){g.fillStyle=o.led&&o.led(k.id)?'rgb(40,220,100)':'#7d8086';g.fillRect(x+w-34,y+16,18,7)}}}   // a light on the page you're on
+    kt.needsUpdate=true}
+  // the monitor: the same box monitor as the lab's, smaller
+  const shell=outlined(new THREE.MeshLambertMaterial({color:0xd8d3c6}));Object.assign(shell.userData,{pxLayer:1,pxAmtSet:0.5});const dark=new THREE.MeshLambertMaterial({color:0x1b1c1f});
+  const F=0.06,FB=0.075,X0=o.X0??-0.03,X1=X0+0.27,SY=TOPY+0.025+FB+SH/2,FD=0.045;
+  add(B(FD,F,SW+2*F),shell,X0+FD/2,SY+SH/2+F/2,0);add(B(FD,FB,SW+2*F),shell,X0+FD/2,SY-SH/2-FB/2,0);for(const s of [-1,1])add(B(FD,SH,F),shell,X0+FD/2,SY,s*(SW/2+F/2));
+  for(const [dy,dz,h,w] of [[SH/2+0.009,0,0.018,SW+0.036],[-SH/2-0.009,0,0.018,SW+0.036],[0,SW/2+0.009,SH,0.018],[0,-SW/2-0.009,SH,0.018]])add(B(0.024,h,w),dark,X0+0.022,SY+dy,dz);
+  add(B(X1-X0-FD,SH+F+FB-0.016,SW+2*F-0.016),shell,(X0+FD+X1)/2,SY+(F-FB)/2,0);
+  for(let k=0;k<5;k++)add(B(0.012,0.003,SW*0.52),dark,X0+0.09+k*0.04,SY+SH/2+F-0.007,0);
+  for(const s of [-1,1])add(B(0.2,0.025,0.1),dark,(X0+X1)/2,TOPY+0.0125,s*SW*0.37);
+  const by=SY-SH/2-FB/2;add(B(0.008,0.014,0.04),new THREE.MeshBasicMaterial({color:0x39ff7a}),X0-0.004,by,SW/2-0.015);
+  {const btn=new THREE.CylinderGeometry(0.012,0.012,0.01,14).rotateZ(Math.PI/2);for(let k=0;k<3;k++)add(btn,dark,X0-0.004,by,SW/2-0.075-k*0.042)}
+  {const c=document.createElement('canvas');c.width=256;c.height=48;const g2=c.getContext('2d');g2.fillStyle='#d8d3c6';g2.fillRect(0,0,256,48);pxText(g2,'GRULLA',128,24,30,'#55524a','center');const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+    const lab=new THREE.Mesh(new THREE.PlaneGeometry(0.22,0.042),new THREE.MeshBasicMaterial({map:t}));lab.geometry.rotateY(-Math.PI/2);lab.position.set(X0-0.003,by,0);root.add(lab)}
+  {const y=TOPY+0.007,e=KB2.v1+0.02,pts=[[KB2.u1+0.022,TOPY+0.015,KB2.v1*0.55],[KB2.u1+0.035,y,KB2.v1*0.8],[X0-0.015,y,Math.min(e,TW/2-0.08)],[X0-0.02,y,Math.min(e+0.09,TW/2-0.06)],[X0+0.06,y,Math.min(SW/2+F+0.1,TW/2-0.04)],[X0+0.15,y,Math.min(SW/2+F+0.08,TW/2-0.05)],[X0+0.18,TOPY+0.03,SW/2+F-0.003],[X0+0.19,TOPY+0.05,SW/2+F-0.015]].map(p=>V(...p));
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),50,0.007,6),dark,0,0,0)}   // the cable round to the keyboard
+  colAt(X0,X1,-SW/2-F,SW/2+F,TOPY,SY+SH/2+F);
+  const sc=document.createElement('canvas');sc.width=1024;sc.height=614;const stx=new THREE.CanvasTexture(sc);stx.colorSpace=THREE.SRGBColorSpace;stx.anisotropy=4;
+  {const m=new THREE.Mesh(new THREE.PlaneGeometry(SW,SH),new THREE.MeshBasicMaterial({map:stx}));m.geometry.rotateY(-Math.PI/2);m.position.set(X0+0.016,SY,0);root.add(m)}
+  const screenFx=g=>{for(let y=0;y<614;y+=3){g.fillStyle='rgba(0,0,0,0.22)';g.fillRect(0,y,1024,1)}const vg=g.createRadialGradient(512,307,215,512,307,635);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.55)');g.fillStyle=vg;g.fillRect(0,0,1024,614);stx.needsUpdate=true};   // faint lines across, darker corners: an old tube screen
+  // pressing: the key dips, fills from the top, and does its job
+  const down=new Set(),fills=new Map();
+  function dip(id,d){const i=KEY2.findIndex(k=>k.id===id);if(i<0||down.has(id)===d)return;d?down.add(id):down.delete(id);const [s,n]=kv[i],p=kmesh.geometry.attributes.position,dy=d?-0.008:0.008;for(let j=s;j<s+n;j++)p.setY(j,p.getY(j)+dy);p.needsUpdate=true}
+  function fill(k){let fl=fills.get(k.id);if(!fl){const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(-0.5,0,0),new THREE.MeshBasicMaterial({map:kFillTex,color:0x39ff7a,transparent:true,depthWrite:false}));
+      m.position.set(KB2.u1-k.r*KS2-0.012,0,KB2.v0+(k.c+k.w/2)*KS2);m.scale.set(0.001,1,k.w*KS2-0.024);m.renderOrder=3;root.add(m);fl={m,k};fills.set(k.id,fl)}fl.t0=performance.now();fl.m.visible=true}
+  function stepFill(){const now=performance.now();for(const fl of fills.values()){if(!fl.m.visible)continue;const p=Math.min(1,(now-fl.t0)/170),q=Math.max(0,(now-fl.t0-170)/220);
+    fl.m.scale.x=Math.max(0.001,(1-(1-p)*(1-p))*(KS2-0.024));fl.m.material.opacity=0.85*(1-q);fl.m.material.color.setHex(0x39ff7a).lerp(_white,p>=1?Math.max(0,0.6-q)*1.4:0);fl.m.position.y=KB2.y+0.0012-(down.has(fl.k.id)?0.008:0);if(q>=1)fl.m.visible=false}}
+  function press(id){tap(0.35);dip(id,true);setTimeout(()=>dip(id,false),150);const k=KEY2.find(k=>k.id===id);if(k)fill(k);S2.lit=id;setTimeout(()=>{if(S2.lit===id){S2.lit=null;drawK()}},160);o.onPress(id);drawK()}
+  // fingertips in VR (o.near says when to look), the mouse on a computer (o.canClick says when)
+  const dn=[[null,null],[null,null]],_tp=V(),ray=new THREE.Raycaster(),_m=new THREE.Vector2();
+  function fingers(){for(let i=0;i<2;i++){const a=me.arms[i],h=hands[i];if(!renderer.xr.isPresenting||!h.active||!a||!a.hand||!o.near()){dn[i][0]=dn[i][1]=null;continue}
+    const hg=a.hand,{bones,spec}=hg.userData;hg.updateMatrixWorld(true);
+    [2,4].forEach((bi,j)=>{const p=bones[bi].localToWorld(_tp.set(0,0,-spec.L2)),gap=p.y-spec.r2-KB2.y;if(gap>0.02){dn[i][j]=null;return}if(gap>0.004||dn[i][j])return;
+      const k=keyAt(p.x,p.z);dn[i][j]=k?k.id:'-';if(k&&dn[i][1-j]!==k.id){press(k.id);buzz(h,0.3,20)}})}}
+  addEventListener('mousedown',e=>{if(e.button!==0||e.target!==canvas||renderer.xr.isPresenting||!o.canClick())return;if(document.pointerLockElement===canvas)_m.set(0,0);else _m.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+    ray.setFromCamera(_m,camera);ray.far=3.5;const hit=ray.intersectObject(kmesh)[0];if(hit){const k=keyAt(hit.point.x,hit.point.z);if(k){press(k.id);if(o.eatClicks){e.stopImmediatePropagation();e.preventDefault()}}}},o.eatClicks||false);
+  drawK();
+  return {root,sc,screenFx,press,drawK,stepFill,fingers,keyAt,KB:KB2,KEYS:KEY2}}
+
+/* ---------- The speedrun computer: in the lobby against the north wall. LEADERBOARD: the top 50 of each board, and watch any of their runs as a hologram. SPEEDRUN: pick what the timer runs for ---------- */
+LBC=(()=>{const X=-11,Z=-0.95+OUTZ,C0=V(X,0,Z);
+  const st={page:'LEADERBOARD',bi:0,sel:0,row:0,lvl:1,msg:''};
+  const PC2=makeComputer({par:scene,X,Z,f:[0,-1],r:[1,0],TOPY:0.4,KS:0.075,KR:2,KC:10,KU0:-0.16,SW:0.8,SH:0.48,
+    keys:[{id:'LEADERBOARD',r:0,c:0,w:3.5,mode:1},{id:'SPEEDRUN',r:0,c:3.5,w:3.5,mode:1},{id:'UP',arrow:0,r:0,c:8,w:1},{id:'ENTER',r:1,c:0,w:7},{id:'LEFT',arrow:3,r:1,c:7,w:1},{id:'DOWN',arrow:2,r:1,c:8,w:1},{id:'RIGHT',arrow:1,r:1,c:9,w:1}],
+    led:id=>st.page===id,onPress:id=>{act(id);draw()},near:()=>S.lastBody.distanceToSquared(C0)<9,canClick:()=>!gateOn&&!nameOn&&!spect&&VIEW.mode!=='ghost'});
+  let drawnT=0;
+  function draw(){drawnT=performance.now();const g=PC2.sc.getContext('2d'),GR='#39ff7a',YE='#ffe14d',OR='#ff9a1f',RE='#ff4d4d',WH='#ffffff',DIM='#8a8a8a',LINE='#262626';
+    const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)};
+    box(0,0,1024,614,'#040504');T('GRULLA OS',512,40,WH,36,'center');T('SPEEDRUNS',28,40,YE,18);
+    const ok=LB.state==='OK';T(ok?'ONLINE':LB.state==='LOADING...'?'LOADING':'OFFLINE',996,40,ok?GR:LB.state==='LOADING...'?YE:RE,18,'right',300);box(24,70,976,3,GR);
+    [['LEADERBOARD',YE],['SPEEDRUN',GR]].forEach(([id,col],k)=>{const y=118+k*64,on=st.page===id;if(on){box(24,y-26,226,52,'#151715');box(24,y-26,6,52,col);T('>',40,y,col,24)}T(id,60,y,on?col:WH,22,'left',180)});   // the two pages, down the left
+    box(262,86,3,430,LINE);
+    const A=286,Bx=996,MID=(A+Bx)/2;let hint;
+    if(st.page==='LEADERBOARD'){const b=BOARDS[st.bi],list=LB.lists[b]||[];   // one board: which one at the top, then the runs, fastest first
+      T('<',A+6,112,DIM,32);T('>',Bx-6,112,DIM,32,'right');T(b==='cp'?'FULL MAP - CHECKPOINTS':b==='nocp'?'FULL MAP - NO CHECKPOINTS':'LEVEL '+b.slice(1)+' OF '+NLV,MID,112,b==='nocp'?RE:b==='cp'?GR:OR,26,'center',Bx-A-90);
+      const N=7,top=Math.max(0,Math.min(st.sel-3,list.length-N));
+      if(!list.length)T(LB.lists[b]?(ok?'NO RUNS YET - BE FIRST!':LB.state):(ok||LB.state==='LOADING...'?'LOADING...':LB.state),MID,260,DIM,22,'center',Bx-A);
+      for(let k=0;k<N&&top+k<list.length;k++){const i=top+k,e=list[i],y=170+k*42,on=i===st.sel,mine=e.id===lbId,c=mine?YE:WH;
+        if(on){box(A,y-19,Bx-A,38,'#151715');ring(A,y-19,Bx-A,38,YE,2)}T((i+1)+'.',A+14,y,on?YE:DIM,20);T(cleanName(e.n)||'MONKE',A+86,y,c,20,'left',400);T(fmtT(e.t),Bx-14,y,c,20,'right')}
+      if(list.length)T((top+1)+'-'+Math.min(list.length,top+N)+' OF '+list.length,Bx,478,DIM,15,'right');
+      const yb=bestOf(b);T('YOUR BEST: '+(yb?fmtT(yb):'-'),A,478,YE,17);
+      hint='LEFT/RIGHT: BOARD    UP/DOWN: SCROLL    ENTER: WATCH THE RUN'}
+    else{T('SPEEDRUN',MID,112,GR,30,'center');   // what the timer on your hand runs for
+      for(let k=0;k<2;k++){const on=st.row===k,y=k?300:186,col=k?OR:GR;if(on){box(A,y-36,Bx-A,98,'#151715');ring(A,y-36,Bx-A,98,col,3)}
+        T(k?'ONE LEVEL':'FULL MAP',A+18,y-10,col,24);const val=k?'LEVEL '+st.lvl:(RUN.mode==='nocp'?'NO CHECKPOINTS':'WITH CHECKPOINTS');
+        T('<',A+330,y+28,on?WH:DIM,26);T(val,(A+360+Bx-30)/2,y+28,on?WH:DIM,22,'center',Bx-A-460);T('>',Bx-18,y+28,on?WH:DIM,26,'right');
+        const bb=bestOf(k?'l'+st.lvl:RUN.mode);T('YOUR BEST: '+(bb?fmtT(bb):'-'),A+18,y+28,YE,15)}
+      T('TIMER: '+(RUN.kind==='lvl'?'LEVEL '+RUN.lvl:RUN.mode==='nocp'?'FULL MAP, NO CHECKPOINTS':'FULL MAP, WITH CHECKPOINTS'),A,418,WH,18,'left',Bx-A);
+      T(RUN.on?'RUNNING  '+fmtT(performance.now()/1000-RUN.t0):RUN.armed?'READY: LEAVE THE START AND THE CLOCK STARTS':'',A,450,RUN.on?GR:YE,18,'left',Bx-A);
+      hint='UP/DOWN: PICK    LEFT/RIGHT: CHANGE    ENTER: GO TO ITS START'}
+    if(st.msg){ring(24,532,976,58,YE,3);T(st.msg,512,561,YE,21,'center',930)}else T(hint,512,561,'#6a6a6a',17,'center',940);
+    PC2.screenFx(g)}
+  const ensure=b=>{if(!LB.at[b]||performance.now()-LB.at[b]>60000)lbLoad(b)};   // a board fetched when you look at it (and not more than once a minute)
+  // a hologram of someone's run: see-through and glowing, their name over their head, running the course where they ran it
+  const HO={on:false,d:null,t0:0,gi:0,G:null,col:-1,tag:null,end:0};const _h1=V(),_h2=V(),_h3=V();
+  const tcv=document.createElement('canvas');tcv.width=512;tcv.height=96;const ttx=new THREE.CanvasTexture(tcv);ttx.colorSpace=THREE.SRGBColorSpace;
+  HO.tag=new THREE.Sprite(new THREE.SpriteMaterial({map:ttx,transparent:true,depthWrite:false}));HO.tag.scale.set(0.9,0.17,1);HO.tag.visible=false;scene.add(HO.tag);
+  function holoStart(j,name){const col=typeof j.c==='number'?j.c:0x7fe9ff;
+    if(!HO.G||HO.col!==col){if(HO.G)scene.remove(HO.G.root);HO.G=slimArms(makeGorilla(col,PLAYER_Q));HO.col=col;
+      const gm=x=>{const c=x.clone();c.transparent=true;c.opacity=0.45;c.depthWrite=false;if(c.emissive)c.emissive.setHex(0x3fd8ff).multiplyScalar(0.55);return c};   // a hologram: see-through, glowing blue-white
+      HO.G.root.traverse(o=>{if(o.isMesh&&o.userData.hull)o.visible=false;else if(o.isMesh){o.material=Array.isArray(o.material)?o.material.map(gm):gm(o.material);o.castShadow=false}});scene.add(HO.G.root)}
+    const g=tcv.getContext('2d');g.clearRect(0,0,512,96);g.fillStyle='rgba(10,30,40,0.7)';g.beginPath();g.roundRect(8,8,496,80,16);g.fill();pxText(g,name,256,48,40,'#8ff3ff','center',470);ttx.needsUpdate=true;
+    HO.d=j.d;HO.gi=0;HO.t0=performance.now()/1000+2.5;HO.end=j.d[j.d.length-11];HO.on=true;HO.G.root.visible=true;HO.tag.visible=true;holoPose(0)}   // it waits a moment so you've arrived, then goes
+  function holoPose(t){const d=HO.d,n=d.length/11;while(HO.gi<n-2&&d[(HO.gi+1)*11]<=t)HO.gi++;
+    const i=HO.gi*11,j=Math.min(i+11,d.length-11),a=j>i?Math.max(0,Math.min(1,(t-d[i])/((d[j]-d[i])||1))):0,L=k=>d[i+k]+(d[j+k]-d[i+k])*a;
+    const yw=d[i+4]+Math.atan2(Math.sin(d[j+4]-d[i+4]),Math.cos(d[j+4]-d[i+4]))*a;poseGorilla(HO.G,_h1.set(L(1),L(2),L(3)),yw+Math.PI,0,_h2.set(L(5),L(6),L(7)),_h3.set(L(8),L(9),L(10)));HO.tag.position.set(L(1),L(2)+0.45,L(3))}
+  function holoStop(){HO.on=false;if(HO.G)HO.G.root.visible=false;HO.tag.visible=false}
+  async function watchRun(b,e){const name=cleanName(e.n)||'MONKE';st.msg='LOADING '+name+"'S RUN...";draw();let j=null;
+    if(e.id===lbId){const own=loadGhost(b);if(own&&own.done)j={c:own.c,d:own.d}}   // your own run: it's already on this headset
+    if(!j&&FB)try{const res=await fetch(FB.replace(/\/+$/,'')+'/gh/'+b+'/'+e.id+'.json');const x=res.ok?await res.json():null;const d=x&&typeof x.g==='string'?decGhost(x.g):null;if(d)j={c:x.c,d}}catch(err){}
+    if(!j){st.msg='NO RECORDING OF '+name+"'S RUN YET";draw();return}
+    const lv=b.startsWith('l')?+b.slice(1):1;goTo(LEVELS[lv-1]);holoStart(j,name);st.msg='WATCH '+name+' AT THE START OF LEVEL '+lv;draw()}   // you go to where it starts, and it plays from there
+  function act(id){st.msg='';
+    if(id==='LEADERBOARD'){st.page=id;ensure(BOARDS[st.bi])}
+    else if(id==='SPEEDRUN')st.page=id;
+    else if(st.page==='LEADERBOARD'){const b=BOARDS[st.bi],n=(LB.lists[b]||[]).length;
+      if(id==='LEFT'||id==='RIGHT'){st.bi=(st.bi+(id==='RIGHT'?1:BOARDS.length-1))%BOARDS.length;st.sel=0;ensure(BOARDS[st.bi])}   // the next board: full map with, without, then level 1 to 30
+      else if(id==='UP')st.sel=Math.max(0,st.sel-1);
+      else if(id==='DOWN')st.sel=Math.max(0,Math.min(n-1,st.sel+1));
+      else if(id==='ENTER'){const e=(LB.lists[b]||[])[st.sel];if(e)watchRun(b,e);else st.msg='NO RUN TO WATCH HERE YET'}}
+    else{if(id==='UP'||id==='DOWN')st.row=1-st.row;   // full map, or one level
+      else if(id==='LEFT'||id==='RIGHT'){const d=id==='RIGHT'?1:-1;if(st.row===0){RUN.mode=RUN.mode==='cp'?'nocp':'cp';LS('grulla-mode',RUN.mode);RUN.txt=''}else st.lvl=(st.lvl-1+d+NLV)%NLV+1}
+      else if(id==='ENTER'){holoStop();if(st.row===0){RUN.kind='full';goTo(LEVELS[0]);st.msg='GO! THE CLOCK STARTS WHEN YOU LEAVE THE START'}else{RUN.kind='lvl';RUN.lvl=st.lvl;goTo(LEVELS[st.lvl-1]);st.msg='LEVEL '+st.lvl+': THE CLOCK STARTS WHEN YOU LEAVE THE START'}RUN.armed=false;RUN.txt=''}}}
+  function step(dt){PC2.stepFill();if(S.mode==='vr')PC2.fingers();
+    if(HO.on){const t=performance.now()/1000-HO.t0;holoPose(Math.max(0,t));HO.tag.material.opacity=0.75+0.25*Math.sin(t*9);if(t>HO.end+3)holoStop()}
+    if(st.page==='SPEEDRUN'&&(RUN.on||RUN.armed)&&performance.now()-drawnT>500)draw()}
+  draw();
+  return {draw,step,press:PC2.press,act,st,keyAt:PC2.keyAt,KEYS:PC2.KEYS,KB:PC2.KB,HO,holoStop,viewing:()=>st.page==='LEADERBOARD'?BOARDS[st.bi]:null}})();
+
+/* ---------- Names: letters and numbers only, and nothing rude, even spelled with numbers (1 for I, 4 for A, 3 for E...), stretched out (FUUUCK), or backwards ---------- */
+const NAME_RULES=(()=>{
+  const STRONG='NIGGER NIGGA NIGGAH NIGER NIGA NIGUH NIGUR NIGR NIGLET NIBBA NIBBER KNEEGROW NEGRO FUCK FUK FCK FUQ FUX PHUCK SHIT CUNT BITCH BICH BIATCH PUSSY PUSY PENIS VAGINA PORN SEX RAPIST NAZI HITLER KKK RETARD TRANNY TRANY FAG DYKE WHORE SLUT JIZ ASSHOLE ASHOLE ASSHAT ASSWIPE DUMBASS JACKASS BASTARD BOOB TITTY MOLEST PEDO CHINK KIKE WETBACK BEANER GOOK TWAT DILDO NUDE NAKED SEMEN ORGASM BLOWJOB HANDJOB HENTAI SKANK KILLYOURSELF JIHAD TERRORIST SIEGHEIL COCKSUCK MOTHERFUCK CUMSHOT'.split(' ');
+  const BACKWARD='NIGGER NIGGA FUCK SHIT CUNT BITCH PUSSY WHORE'.split(' ');   // these are blocked spelled backwards too
+  const START='COCK DICK CUM CRAP RAPE WANK HORNY KYS THOT TITS COON'.split(' '),WHOLE='ANAL ANUS SPIC PRICK HOE HOES ASS ARSE TIT'.split(' ');   // short ones that are also inside ordinary words: only on their own or at the start of a name
+  const LEET={0:'O',1:'I',2:'Z',3:'E',4:'A',5:'S',6:'G',7:'T',8:'B',9:'G'};
+  function forms(n){const out=new Set();
+    for(const s of [n,n.replace(/[0-9]/g,d=>LEET[d]),n.replace(/[0-9]/g,d=>d==='1'?'L':LEET[d]),n.replace(/[0-9]/g,'')])   // as typed; numbers read as letters (1 as I, then 1 as L); numbers left out
+      for(const t of [s,s.replace(/PH/g,'F'),s.replace(/V/g,'U'),s.replace(/CK/g,'K'),s.replace(/Q/g,'K'),s.replace(/X/g,'KS')]){out.add(t);out.add(t.replace(/(.)\1+/g,'$1'))}   // and look-alike spellings, and with doubled letters squashed (FUUUCK)
+    return [...out]}
+  function bad(n){n=String(n||'').toUpperCase();if(/1488|69/.test(n))return true;
+    for(const v of forms(n)){const rv=[...v].reverse().join('');
+      if(STRONG.some(w=>v.includes(w))||BACKWARD.some(w=>rv.includes(w))||START.some(w=>v.startsWith(w))||WHOLE.includes(v))return true}
+    return false}
+  function problem(n){if(!/^[A-Z0-9]*$/.test(n))return 'ONLY LETTERS AND NUMBERS';if(n.length<3)return 'AT LEAST 3 LETTERS OR NUMBERS';if(n.length>12)return '12 LETTERS OR NUMBERS AT MOST';if(bad(n))return 'THAT NAME IS NOT ALLOWED. PICK ANOTHER ONE';return ''}
+  return {bad,problem}})();
+
+/* ---------- The name room: the first time you play, a white room with a computer that only takes your name. You pick it once: it's yours for good ---------- */
+const NAMER=(()=>{const sc=new THREE.Scene(),W=6,H=3.4,D=6;sc.background=new THREE.Color(0xffffff);
+  sc.add(new THREE.HemisphereLight(0xffffff,0xececec,2.7));const sun=new THREE.DirectionalLight(0xffffff,0.6);sun.position.set(1.5,4,2.5);sc.add(sun);
+  const room=new THREE.Mesh(new THREE.BoxGeometry(W,H,D),new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.BackSide}));room.position.y=H/2;room.userData.noPx=true;sc.add(room);   // bright white all round (plain: no texture)
+  const trim=new THREE.MeshLambertMaterial({color:0xe9e9e9});for(const [x,z,w,d] of [[0,-D/2+0.01,W,0.02],[0,D/2-0.01,W,0.02],[-W/2+0.01,0,0.02,D],[W/2-0.01,0,0.02,D]]){const m=new THREE.Mesh(new THREE.BoxGeometry(w,0.08,d),trim);m.position.set(x,0.04,z);m.userData.noPx=true;sc.add(m)}
+  const lamp=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.6),new THREE.MeshBasicMaterial({color:0xffffff}));lamp.rotation.x=Math.PI/2;lamp.position.y=H-0.01;sc.add(lamp);
+  {const c=document.createElement('canvas');c.width=1024;c.height=300;const g=c.getContext('2d');g.fillStyle='#ffffff';g.fillRect(0,0,1024,300);g.strokeStyle='#1c1e21';g.lineWidth=10;g.strokeRect(14,14,996,272);
+    pxText(g,'PICK YOUR NAME',512,100,70,'#1c1e21','center',940);pxText(g,'YOU ONLY PICK IT ONCE: IT IS YOURS FOR GOOD',512,200,30,'#1c1e21','center',940);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.6,0.76),new THREE.MeshBasicMaterial({map:t}));sign.position.set(0,2.45,-D/2+0.02);sc.add(sign)}   // the sign on the wall ahead
+  const st={buf:'',msg:'',confirm:false};const ROWS=[['1234567890',0,[{id:'DEL',w:2}]],['QWERTYUIOP',0.5,[]],['ASDFGHJKL',0.75,[{id:'ENTER',w:2.25}]],['ZXCVBNM',1.25,[]]],KEYS=[];
+  ROWS.forEach(([s,c0,extra],r)=>{let c=c0;for(const ch of s){KEYS.push({id:ch,r,c,w:1});c++}for(const e of extra){KEYS.push(Object.assign({r,c},e));c+=e.w}});   // just letters, numbers, DEL and ENTER
+  const PC3=makeComputer({par:sc,X:0,Z:-0.45,f:[0,-1],r:[1,0],TOPY:0.82,KS:0.07,KR:4,KC:12,KU0:-0.15,X0:0.04,SW:0.9,SH:0.54,tableW:1.3,KU:100,kw:1280,kh:512,keys:KEYS,
+    onPress:id=>{act(id);draw()},near:()=>true,canClick:()=>nameOn,eatClicks:true});   // a standing-height table: in a headset you stand in this room
+  function draw(){const g=PC3.sc.getContext('2d'),blink=Math.floor(performance.now()/500)%2,GR='#39ff7a',YE='#ffe14d',RE='#ff4d4d',WH='#ffffff',DIM='#8a8a8a';
+    const T=(t,x,y,c=WH,h=30,al='left',mw=0)=>pxText(g,t,x,y,h,c,al,mw),box=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)},ring=(x,y,w,h,c,lw=3)=>{g.strokeStyle=c;g.lineWidth=lw;g.strokeRect(x+lw/2,y+lw/2,w-lw,h-lw)};
+    box(0,0,1024,614,'#040504');T('GRULLA OS',512,40,WH,36,'center');box(24,70,976,3,GR);
+    T(st.confirm?'IS THIS YOUR NAME?':'PICK YOUR NAME',512,122,st.confirm?YE:GR,42,'center');
+    for(let j=0;j<12;j++){const x=512-6*66+j*66+5,ch=st.buf[j]||'',cur=!st.confirm&&j===st.buf.length&&blink;ring(x,178,56,72,ch?(st.confirm?YE:WH):'#3a3a3a',3);if(ch)T(ch,x+28,214,st.confirm?YE:WH,40,'center');else if(cur)box(x+12,234,32,5,GR)}   // twelve boxes for twelve letters
+    if(st.confirm){T('YOU CAN NEVER CHANGE IT',512,304,RE,28,'center');T('ENTER: KEEP IT FOREVER',512,360,GR,26,'center');T('DEL: CHANGE IT',512,404,WH,24,'center')}
+    else{T('3 TO 12 LETTERS AND NUMBERS',512,304,WH,26,'center');T('YOU ONLY PICK IT ONCE',512,350,YE,26,'center');T('TYPE IT, THEN PRESS ENTER',512,396,DIM,22,'center')}
+    if(st.msg){ring(24,532,976,58,RE,3);T(st.msg,512,561,RE,22,'center',930)}
+    PC3.screenFx(g)}
+  function act(id){if(st.confirm){if(id==='ENTER')keep();else if(id==='DEL'){st.confirm=false;st.msg=''}return}   // asked once more before it's for good
+    st.msg='';if(id==='DEL')st.buf=st.buf.slice(0,-1);
+    else if(id==='ENTER'){const why=NAME_RULES.problem(st.buf);if(why)st.msg=why;else st.confirm=true}
+    else if(/^[A-Z0-9]$/.test(id)&&st.buf.length<12)st.buf+=id}
+  function keep(){setMyName(st.buf,true);nameSet=true;try{localStorage.setItem('grulla-name-set','1')}catch(e){}tap(1);close()}
+  let par=null,blinkT=0;const _c=new THREE.Vector3(),_h=new THREE.Vector3();
+  function resetView(){rig.rotation.set(0,0,0);if(renderer.xr.isPresenting)rig.position.set(0,0,0.25);else rig.position.set(0,1.45,0.5);rig.updateMatrixWorld(true);if(!renderer.xr.isPresenting){camera.position.set(0,0,0);camera.lookAt(0,1.0,-0.6)}}   // in a headset you stand just in front of the keyboard; on a screen you look down at it
+  function start(){par=me.root.parent;sc.add(me.root);hud.style.display='none';draw();resetView()}
+  function close(){nameOn=false;sc.remove(me.root);(par||scene).add(me.root);hud.style.display='';S.cp=checkpoints[0];S.needInit=true;hands.forEach(h=>{h.reset=true});startNet();drawScreen();drawKeys()}   // named: off to the lab, and online
+  function step(dt){resetView();const hw=camera.getWorldPosition(_c);
+    for(const [i,h] of hands.entries()){if(renderer.xr.isPresenting){h.tracked=!!(h.grip&&h.grip.visible);h.active=h.tracked;if(h.tracked)h.last.copy(h.grip.localToWorld(_h.set(...CFG.handOffset)))}
+      else h.last.copy(hw).add(_h.set(i?0.3:-0.3,-0.55,-0.4))}   // on a screen your arms just rest in view
+    drawHands();PC3.stepFill();PC3.fingers();if(performance.now()-blinkT>500){blinkT=performance.now();draw()}
+    hullsNearEyes(hw);renderer.render(sc,camera)}
+  addEventListener('mousedown',e=>{if(!nameOn||e.target!==canvas)return;e.stopImmediatePropagation();e.preventDefault();initAudio()},true);   // on a screen: click the keys (nothing else to click here)
+  addEventListener('keydown',e=>{if(!nameOn)return;const k=e.code.startsWith('Key')?e.code.slice(3):e.code.startsWith('Digit')?e.code.slice(5):e.code.startsWith('Numpad')&&/\d$/.test(e.code)?e.code.slice(-1):e.code==='Backspace'?'DEL':e.code==='Enter'||e.code==='NumpadEnter'?'ENTER':null;
+    if(k){e.preventDefault();e.stopImmediatePropagation();PC3.press(k)}},true);   // or type on your own keyboard
+  return {sc,step,start,st,act,press:PC3.press,keyAt:PC3.keyAt,KB:PC3.KB,KEYS}})();
+if(nameOn)NAMER.start();
 /* ---------- Surfaces: everything in the world gets the same look as the monkeys' fur: small, blocky pixels of real-looking detail (stone, paint, wood, plants), picked by each surface's colour ---------- */
 const PX=(()=>{const N=128,NL=4,data=new Uint8Array(N*N*NL);let seed=90210;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
   const grid=f=>{const g=new Float32Array(f*f);for(let i=0;i<g.length;i++)g[i]=rnd();return g};   // a tiling grid of random values
@@ -3456,35 +3698,36 @@ const PX=(()=>{const N=128,NL=4,data=new Uint8Array(N*N*NL);let seed=90210;const
   const tex=new THREE.DataArrayTexture(data,N,N,NL);tex.format=THREE.RedFormat;tex.type=THREE.UnsignedByteType;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
   tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;   // blocky up close, smooth far off (no shimmer)
   const D=(100/N).toFixed(5);   // 100 pixels to a metre, the same size as the fur's
-  function compile(sh){sh.uniforms.pxTex={value:tex};sh.uniforms.pxAmt={value:this.userData.pxAmt};
+  function compile(sh){sh.uniforms.pxTex={value:tex};sh.uniforms.pxAmt={value:this.userData.pxAmt};sh.uniforms.pxL={value:this.userData.pxLayer??-1};
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vPxP;varying vec3 vPxN;')
       .replace('#include <begin_vertex>','#include <begin_vertex>\n{mat4 pxM=modelMatrix;\n#ifdef USE_INSTANCING\npxM=pxM*instanceMatrix;\n#endif\nvec3 pxS=vec3(length(pxM[0].xyz),length(pxM[1].xyz),length(pxM[2].xyz));vPxP=transformed*pxS;vPxN=objectNormal/pxS;}');   // stuck to the object, so moving parts don't slide under it
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform highp sampler2DArray pxTex;uniform float pxAmt;varying vec3 vPxP;varying vec3 vPxN;')
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform highp sampler2DArray pxTex;uniform float pxAmt;uniform float pxL;varying vec3 vPxP;varying vec3 vPxN;')
       .replace('#include <color_fragment>','#include <color_fragment>\n{vec3 n=abs(vPxN);vec2 uv=(n.y>=n.x&&n.y>=n.z)?vPxP.xz:(n.x>=n.z?vPxP.zy:vPxP.xy);vec3 c=diffuseColor.rgb;float mx=max(c.r,max(c.g,c.b)),mn=min(c.r,min(c.g,c.b)),sat=(mx-mn)/(mx+1e-4),h=0.0;'
         +'if(mx>mn){if(mx==c.r)h=mod((c.g-c.b)/(mx-mn),6.0);else if(mx==c.g)h=(c.b-c.r)/(mx-mn)+2.0;else h=(c.r-c.g)/(mx-mn)+4.0;h*=60.0;}'
-        +'float ly=sat<0.22?0.0:((h>62.0&&h<150.0)?3.0:((h>10.0&&h<52.0&&mx<0.42)?2.0:1.0));'   // grey: stone; green: plants; dark brown: wood; any other colour: paint
+        +'float ly=pxL>=0.0?pxL:sat<0.22?0.0:((h>62.0&&h<150.0)?3.0:((h>10.0&&h<52.0&&mx<0.42)?2.0:1.0));'   // grey: stone; green: plants; dark brown: wood; any other colour: paint
         +'float d=texture(pxTex,vec3(uv*'+D+',ly)).r,m=texture(pxTex,vec3(uv*'+D+'*0.173+vec2(0.31,0.57),ly)).r;diffuseColor.rgb*=clamp(1.0+((d-0.5)+(m-0.5)*0.7)*pxAmt,0.35,1.8);}')}
   const plain=THREE.Material.prototype.onBeforeCompile;
   function patch(m){if(!m||m.userData.px!==undefined)return;m.userData.px=false;
     if(!(m.isMeshLambertMaterial||m.isMeshStandardMaterial))return;const key=m.customProgramCacheKey();
     if(m.onBeforeCompile!==plain&&key!=='concrete')return;if(m.transparent&&m.opacity<0.95)return;   // the monkeys, the insides and glass keep their own looks
-    m.userData.px=true;m.userData.pxAmt=m.map?0.5:1.15;m.onBeforeCompile=compile;m.customProgramCacheKey=()=>'px';m.needsUpdate=true}
+    m.userData.px=true;m.userData.pxAmt=m.userData.pxAmtSet??(m.map?0.5:1.15);m.onBeforeCompile=compile;m.customProgramCacheKey=()=>'px';m.needsUpdate=true}
   function apply(root){root.traverse(o=>{if(!o.isMesh)return;for(let a=o;a;a=a.parent)if(a.userData.noPx)return;for(const m of Array.isArray(o.material)?o.material:[o.material])patch(m)})}
   return {apply,tex,patch}})();
-PX.apply(scene);setTimeout(()=>PX.apply(scene),3000);   // once everything's built (and again for anything built a little later)
+PX.apply(scene);PX.apply(NAMER.sc);setTimeout(()=>PX.apply(scene),3000);   // once everything's built (and again for anything built a little later)
 /* ---------- Loop ---------- */
 const clock=new THREE.Clock();let sendT=0,loaded=false;
 renderer.setAnimationLoop((t,frame)=>{
   const dt=Math.min(clock.getDelta(),1/30)||1/72;
   if(!loaded){loaded=true;window.loaderDone&&window.loaderDone()}   // the first picture is ready: the loading screen breaks away
   if(gateOn){GATE.step(dt);return}   // still in the white room
+  if(nameOn){NAMER.step(dt);return}   // still picking your name
   if(frame&&renderer.xr.isPresenting){spect=null;stepXR(dt,frame)}
   else if(VIEW.mode==='ghost'){if(spect)showOthers();spect=null;VIEW.away=true;stepGhost(dt);stepWorld(dt)}
   else if(VIEW.mode==='eyes'&&spectate()){VIEW.away=true;stepWorld(dt)}
   else{if(spect)showOthers();spect=null;if(VIEW.away&&VIEW.walk){rig.position.copy(VIEW.walk[0]);S.lastBody.copy(VIEW.walk[1]);rig.rotation.set(0,0,0)}VIEW.away=false;   // back to walking where you left off
     stepDesktop(dt);VIEW.walk=[rig.position.clone(),S.lastBody.clone()]}
   const playing=S.mode==='vr'||(!spect&&VIEW.mode!=='ghost');
-  if(playing){checkZones();checkPads();checkResets();stepRun()}if(playing&&S.lastBody.y<-15)S.needInit=true;drawHud();stepMonster(dt);SKEL.step(dt);VFX.step(dt);stepMic(dt);MIRROR.step(dt);HOTEL.step(dt);
+  if(playing){checkZones();checkPads();checkResets();stepRun()}if(playing&&S.lastBody.y<-15)S.needInit=true;drawHud();stepMonster(dt);SKEL.step(dt);VFX.step(dt);stepMic(dt);MIRROR.step(dt);HOTEL.step(dt);CLOUDS.step(dt);if(LBC)LBC.step(dt);
   rig.updateMatrixWorld(true);drawHands();pcFrame();
   const cw=camera.getWorldPosition(_cp);sky.position.copy(cw);pickArea(cw);hullsNearEyes(cw);LAB.step(dt,cw);OUT_T.value+=dt;rimLights();
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
