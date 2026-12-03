@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02p">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02q">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -976,7 +976,8 @@ const S={mode:'desktop',vel:V(),launch:V(),hist:[],lastRig:V(),lastBody:V(),head
 const isWall=n=>Math.abs(n.y)<=0.6,tired=h=>h.wallT>=CFG.wallHold+CFG.wallSlip;
 function buzz(h,a,ms){try{h.src?.gamepad?.hapticActuators?.[0]?.pulse?.(a,ms)}catch(e){}}
 const inA=(p,a,b)=>p.x>a.x&&p.x<b.x&&p.y>a.y&&p.y<b.y&&p.z>a.z&&p.z<b.z;
-function checkZones(){const p=S.lastBody;
+function checkZones(){if(S.needInit)return;const p=S.lastBody;   // about to be sent somewhere (a button, a portal): the zone you're still standing in doesn't take you back
+
   for(const c of checkpoints)if(c.min&&c!==S.cp&&inA(p,c.min,c.max)){S.cp=c;tap(0.7);if(c.lvl!=null)reachLevel(c.lvl)}}
 const inPad=(t,p)=>{const ox=p.x-t.c.x,oz=p.z-t.c.z;return Math.abs(ox*t.cs-oz*t.sn)<t.e.x&&Math.abs(p.y-t.c.y)<t.e.y&&Math.abs(ox*t.sn+oz*t.cs)<t.e.z};
 function checkPads(){const p=S.lastBody;for(const t of pads){const i=inPad(t,p);if(i&&!t.in)t.go();t.in=i}}
