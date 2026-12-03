@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02q">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02s">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -1035,7 +1035,7 @@ const BOARDS=['cp','nocp',...Array.from({length:NLV},(_,i)=>'l'+(i+1))],boardNam
 function bestOf(b){if(RUN.best[b]==null)RUN.best[b]=+LS('grulla-'+CV+'-best-'+b)||0;return RUN.best[b]}
 let LBC=null,LBC_CP=null;   // the speedrun computer in the lobby (built further down)
 const myId=LS('grulla-id')||(()=>{const id='p'+Math.random().toString(36).slice(2,12);LS('grulla-id',id);return id})();
-const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+const fmtT=t=>{const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(3)};   // to the thousandth of a second
 const wcv=document.createElement('canvas');wcv.width=320;wcv.height=128;const wtex=new THREE.CanvasTexture(wcv);wtex.colorSpace=THREE.SRGBColorSpace;
 const watch=new THREE.Sprite(new THREE.SpriteMaterial({map:wtex,transparent:true,depthTest:false}));watch.scale.set(0.16,0.064,1);watch.renderOrder=10;watch.visible=false;scene.add(watch);   // the run time, just over your left hand
 function placeWatch(hw){const now=performance.now()/1000;if(!(RUN.on||RUN.armed||now-RUN.doneT<20||now-RUN.failT<4)||!(S.mode==='desktop'||hands[0].active))return;watch.position.copy(handPos(0,hw)).add(V(0,0.13,0));watch.visible=true}
@@ -1056,12 +1056,37 @@ const fetchT=(u,o={},ms=4000)=>{const c=new AbortController(),t=setTimeout(()=>c
 async function nameFree(n){if(!FB)return 'unknown';try{const r=await fetchT(nameUrl(n));if(!r.ok)return 'unknown';const j=await r.json();return j&&j.id&&j.id!==myId?'taken':'free'}catch(e){return 'unknown'}}   // unknown: can't check right now (then the name is allowed, so nobody is ever stuck)
 async function claimName(n){if(!FB)return 'unknown';try{const r=await fetchT(nameUrl(n),{method:'PUT',body:JSON.stringify({id:myId,d:Date.now()})});if(r.ok){LS('grulla-name-reg',n);return 'ok'}
   return (await nameFree(n))==='taken'?'taken':'unknown'}catch(e){return 'unknown'}}   // turned down: someone else has it, or names can't be checked yet
-function lbPut(m,t){if(!FB)return Promise.resolve();return fetch(fbUrl(m+'/'+lbId),{method:'PUT',body:JSON.stringify({n:(cleanName(myName)||'MONKE').slice(0,16),t:Math.round(t*10)/10,d:Date.now()})}).catch(()=>{})}
+function lbPut(m,t){if(!FB)return Promise.resolve();return fetch(fbUrl(m+'/'+lbId),{method:'PUT',body:JSON.stringify({n:(cleanName(myName)||'MONKE').slice(0,16),t:Math.round(t*1000)/1000,d:Date.now()})}).catch(()=>{})}
 function encGhost(d){const out=[],pv=new Array(11).fill(0);for(let i=0;i<d.length;i++){const k=i%11,v=Math.round(d[i]*100);out.push(v-pv[k]);pv[k]=v}return out.join(',')}   // a recorded run, small: each number as the change from the last one, in centimetres
 function decGhost(s){const a=String(s).split(',').map(Number);if(a.length<22||a.length%11||a.some(x=>!isFinite(x)))return null;const pv=new Array(11).fill(0);return a.map((x,i)=>{const k=i%11;pv[k]+=x;return pv[k]/100})}
 function ghPut(m,t,rec,c){if(!FB||rec.length<22)return Promise.resolve();const s=encGhost(rec);if(s.length>590000)return Promise.resolve();   // your best run itself, so others can watch it as a hologram
-  return fetch(FB.replace(/\/+$/,'')+'/gh/'+m+'/'+lbId+'.json',{method:'PUT',body:JSON.stringify({t:Math.round(t*10)/10,c,g:s})}).catch(()=>{})}
-lbLoad();setInterval(()=>{if(RUN.on)return;lbLoad();const v=LBC&&LBC.viewing();if(v&&v!=='cp'&&v!=='nocp')lbLoad(v)},60000);
+  return fetch(FB.replace(/\/+$/,'')+'/gh/'+m+'/'+lbId+'.json',{method:'PUT',body:JSON.stringify({t:Math.round(t*1000)/1000,c,g:s})}).catch(()=>{})}
+// live: the whole leaderboard streams in from Firebase and stays up to date by itself, from every server; if someone beats your time, you're told at once
+const LBM={},LBX={ready:false,ahead:{},synced:false};let lbES=null;
+function lbStream(){if(!FB||typeof EventSource==='undefined')return;try{lbES=new EventSource(FB.replace(/\/+$/,'')+'/lb.json');
+  const apply=(e,patch)=>{let j;try{j=JSON.parse(e.data)}catch(x){return}if(!j||typeof j!=='object')return;const parts=String(j.path||'/').split('/').filter(Boolean);
+    let o=LBM;for(let i=0;i<parts.length-1;i++){if(!o[parts[i]]||typeof o[parts[i]]!=='object')o[parts[i]]={};o=o[parts[i]]}
+    if(!parts.length){if(!patch)for(const k in LBM)delete LBM[k];for(const [k,v] of Object.entries(j.data||{}))if(v==null)delete LBM[k];else LBM[k]=v}   // everything at once (on connecting)
+    else{const last=parts[parts.length-1];if(patch){if(!o[last]||typeof o[last]!=='object')o[last]={};for(const [k,v] of Object.entries(j.data||{}))if(v==null)delete o[last][k];else o[last][k]=v}
+      else if(j.data==null)delete o[last];else o[last]=j.data}   // one change
+    lbFromMirror()};
+  lbES.addEventListener('put',e=>apply(e,false));lbES.addEventListener('patch',e=>apply(e,true))}catch(e){lbES=null}}
+function lbFromMirror(){const now=performance.now();
+  for(const b of BOARDS){const raw=LBM[b]&&typeof LBM[b]==='object'?LBM[b]:{};
+    LB.lists[b]=Object.entries(raw).map(([id,e])=>({id,n:e&&e.n,t:e&&e.t})).filter(e=>e.id.startsWith(CV+'_')&&typeof e.t==='number'&&isFinite(e.t)&&typeof e.n==='string').sort((a,c)=>a.t-c.t).slice(0,50);LB.at[b]=now;   // each board: everyone's best, fastest 50
+    const mine=bestOf(b),ahead=new Set(Object.entries(raw).filter(([id,e])=>id!==lbId&&id.startsWith(CV+'_')&&e&&typeof e.t==='number'&&mine&&e.t<mine-0.0005).map(([id])=>id));   // who is faster than you here
+    if(LBX.ready&&mine)for(const id of ahead)if(!(LBX.ahead[b]||new Set()).has(id)){const e=raw[id];toast((cleanName(e.n)||'MONKE')+' BEAT YOUR TIME!',(b==='cp'?'FULL MAP':b==='nocp'?'FULL MAP, NO CHECKPOINTS':'LEVEL '+b.slice(1))+': '+fmtT(e.t)+' (YOURS '+fmtT(mine)+')')}
+    LBX.ahead[b]=ahead;
+    if(!LBX.synced&&mine){const s=raw[lbId];if(!(s&&typeof s.t==='number'&&s.t<=mine+0.0005))lbPut(b,mine)}}   // a best that never got on the board (saved offline): send it now
+  LBX.ready=true;LBX.synced=true;LB.state='OK';drawBoards()}
+// a message that pops up in front of you for a few seconds
+const tsc=document.createElement('canvas');tsc.width=768;tsc.height=176;const tst=new THREE.CanvasTexture(tsc);tst.colorSpace=THREE.SRGBColorSpace;
+const toastS=new THREE.Sprite(new THREE.SpriteMaterial({map:tst,transparent:true,depthTest:false,depthWrite:false}));toastS.scale.set(0.44,0.1,1);toastS.position.set(0,0.06,-0.62);toastS.renderOrder=20;toastS.visible=false;camera.add(toastS);let toastT=0;
+function toast(a,b){const g=tsc.getContext('2d');g.clearRect(0,0,768,176);g.fillStyle='rgba(10,14,20,0.88)';g.beginPath();g.roundRect(6,6,756,164,24);g.fill();g.strokeStyle='#ffe14d';g.lineWidth=6;g.stroke();
+  pxText(g,a,384,62,40,'#ffe14d','center',720);pxText(g,b,384,124,24,'#ffffff','center',720);tst.needsUpdate=true;toastS.visible=true;toastT=performance.now()+6000;tap(0.9)}
+function stepToast(){if(toastS.visible&&performance.now()>toastT)toastS.visible=false}
+lbStream();
+lbLoad();setInterval(()=>{if(lbES&&lbES.readyState===1)return;if(RUN.on)return;lbLoad();const v=LBC&&LBC.viewing();if(v&&v!=='cp'&&v!=='nocp')lbLoad(v)},60000);   // no live link (it can't connect): check once a minute instead
 // your best run, as a see-through ghost in your colour
 let ghostG=null;const _g1=V(),_g2=V(),_g3=V();
 function loadGhost(m){try{const g=JSON.parse(LS('grulla-'+CV+'-ghost-'+m)||'null');return g&&Array.isArray(g.d)&&g.d.length>=22&&g.d.length%11===0&&g.d.every(x=>typeof x==='number'&&isFinite(x))?g:null}catch(e){return null}}
@@ -1080,7 +1105,10 @@ function record(t){if(t-RUN.recT<0.1||RUN.rec.length>11*9000)return;RUN.recT=t;c
 function saveGhost(m,done,t){if(RUN.rec.length<22)return;const g=loadGhost(m);   // keep your fastest finished run; until you finish one, your furthest attempt
   if(done?(!g||!g.done||t<g.t):(!g||(!g.done&&RUN.maxLvl>(g.lvl||0))))LS('grulla-'+CV+'-ghost-'+m,JSON.stringify({c:myColor,d:RUN.rec,t,lvl:RUN.maxLvl,done}))}
 function stopRun(){if(!RUN.on)return;RUN.on=false;saveGhost(RUN.board,false,performance.now()/1000-RUN.t0);hideGhost();drawBoards()}   // a run that ends without reaching the top
-function startRun(now){RUN.on=true;RUN.t0=now;RUN.armed=false;RUN.lastMode=RUN.mode;RUN.board=curBoard();RUN.rec=[];RUN.recT=-1;RUN.maxLvl=RUN.kind==='lvl'?RUN.lvl:1;RUN.newBest=false;RUN.failT=-1e9;RUN.doneT=-1e9;showGhost(RUN.board);tap(0.6);drawBoards()}
+function startRun(now){RUN.on=true;RUN.t0=now;RUN.armed=false;RUN.lastMode=RUN.mode;RUN.board=curBoard();RUN.seg=RUN.kind==='lvl'?null:{k:0,t:now,i:0};RUN.rec=[];RUN.recT=-1;RUN.maxLvl=RUN.kind==='lvl'?RUN.lvl:1;RUN.newBest=false;RUN.failT=-1e9;RUN.doneT=-1e9;showGhost(RUN.board);tap(0.6);drawBoards()}
+function levelDone(m,t,i){if(bestOf(m)&&t>=bestOf(m))return;RUN.best[m]=t;LS('grulla-'+CV+'-best-'+m,t);   // a new best for one level, from inside a full-map run
+  const r=RUN.rec.slice(i),t0=r[0]||0;for(let k=0;k<r.length;k+=11)r[k]=Math.round((r[k]-t0)*100)/100;LS('grulla-'+CV+'-ghost-'+m,JSON.stringify({c:myColor,d:r,t,lvl:0,done:true}));
+  lbPut(m,t).then(()=>ghPut(m,t,r,myColor)).then(()=>lbLoad(m))}
 function finishRun(now){RUN.on=false;RUN.last=now-RUN.t0;RUN.doneT=now;const m=RUN.board;RUN.ghostT=now+4;
   if(RUN.kind!=='lvl')RUN.maxLvl=NLV+1;saveGhost(m,true,RUN.last);
   if(!bestOf(m)||RUN.last<bestOf(m)){RUN.best[m]=RUN.last;RUN.newBest=true;LS('grulla-'+CV+'-best-'+m,RUN.last);const rec=RUN.rec.slice(),t=RUN.last;lbPut(m,t).then(()=>ghPut(m,t,rec,myColor)).then(()=>lbLoad(m))}   // a new best: on the board, and the run itself for others to watch
@@ -1095,6 +1123,9 @@ function stepRun(){const p=S.lastBody,now=performance.now()/1000;
   if(RUN.on&&(!S.cp||S.cp.lvl==null))stopRun();                                                     // back in the lobby: no run
   if(RUN.on&&RUN.kind==='lvl'&&S.cp!==st&&S.cp!==fin)stopRun();                                    // a one-level run: anywhere else isn't this run
   if(RUN.on&&S.cp.lvl>RUN.maxLvl)RUN.maxLvl=S.cp.lvl;
+  if(RUN.on&&RUN.kind!=='lvl'){const sg=RUN.seg,li=LEVELS.indexOf(S.cp);   // a full-map run: every level you get through counts on that level's own board too
+    if(sg&&(S.cp===LEVELS[sg.k+1]||(sg.k===NLV-1&&S.cp===TOP))){RUN.seg=null;levelDone('l'+(sg.k+1),now-sg.t,sg.i)}
+    if(li>=0&&inA(p,S.cp.min,S.cp.max))RUN.seg={k:li,t:now,i:RUN.rec.length}}   // at a level's start: its clock starts when you leave
   if(RUN.on&&S.cp===fin)finishRun(now);
   if(RUN.on){record(now-RUN.t0);playGhost(now-RUN.t0)}else if(RUN.ghostT&&now>RUN.ghostT)hideGhost();
   if(RUN.on)drawWatch(boardName(RUN.board),fmtT(now-RUN.t0),'#8dffb0');
@@ -3588,7 +3619,7 @@ LBC=(()=>{const X=-11,Z=-0.95+OUTZ,C0=V(X,0,Z);
       hint='UP/DOWN: PICK    LEFT/RIGHT: CHANGE    ENTER: GO TO ITS START'}
     if(st.msg){ring(24,532,976,58,YE,3);T(st.msg,512,561,YE,21,'center',930)}else T(hint,512,561,'#6a6a6a',17,'center',940);
     PC2.screenFx(g)}
-  const ensure=b=>{if(!LB.at[b]||performance.now()-LB.at[b]>60000)lbLoad(b)};   // a board fetched when you look at it (and not more than once a minute)
+  const ensure=b=>{if(lbES&&lbES.readyState===1&&LBX.ready)return;if(!LB.at[b]||performance.now()-LB.at[b]>60000)lbLoad(b)};   // a board fetched when you look at it (and not more than once a minute)
   // a hologram of someone's run: see-through and glowing, their name over their head, running the course where they ran it
   const HO={on:false,d:null,t0:0,gi:0,G:null,col:-1,tag:null,end:0};const _h1=V(),_h2=V(),_h3=V();
   const tcv=document.createElement('canvas');tcv.width=512;tcv.height=96;const ttx=new THREE.CanvasTexture(tcv);ttx.colorSpace=THREE.SRGBColorSpace;
@@ -3619,7 +3650,7 @@ LBC=(()=>{const X=-11,Z=-0.95+OUTZ,C0=V(X,0,Z);
     else{if(id==='UP'||id==='DOWN')st.row=1-st.row;   // full map, or one level
       else if(id==='LEFT'||id==='RIGHT'){const d=id==='RIGHT'?1:-1;if(st.row===0){RUN.mode=RUN.mode==='cp'?'nocp':'cp';LS('grulla-mode',RUN.mode);RUN.txt=''}else st.lvl=(st.lvl-1+d+NLV)%NLV+1}
       else if(id==='ENTER'){holoStop();if(st.row===0){RUN.kind='full';goTo(LEVELS[0]);st.msg='GO! THE CLOCK STARTS WHEN YOU LEAVE THE START'}else{RUN.kind='lvl';RUN.lvl=st.lvl;goTo(LEVELS[st.lvl-1]);st.msg='LEVEL '+st.lvl+': THE CLOCK STARTS WHEN YOU LEAVE THE START'}RUN.armed=false;RUN.txt=''}}}
-  function step(dt){PC2.stepFill();if(S.mode==='vr')PC2.fingers();
+  function step(dt){PC2.stepFill();stepToast();if(S.mode==='vr')PC2.fingers();
     if(HO.on){const t=performance.now()/1000-HO.t0;holoPose(Math.max(0,t));HO.tag.material.opacity=0.75+0.25*Math.sin(t*9);if(t>HO.end+3)holoStop()}
     if(st.page==='SPEEDRUN'&&(RUN.on||RUN.armed)&&performance.now()-drawnT>500)draw()}
   draw();
