@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02o">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-02p">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -456,9 +456,9 @@ function button(F,u,v,y){const p=at(F,u,v,y);blk(p.x,p.z,0.12,0.45,0.12,C.white,
   mesh.position.set(p.x,y+0.51,p.z);const cv=document.createElement('canvas');cv.width=256;cv.height=128;const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;
   scene.add(mesh);
   return {box,mesh,cv,tex,bc:V(p.x,y+0.57,p.z),bmin:V(p.x-0.22,y+0.38,p.z-0.22),bmax:V(p.x+0.22,y+0.68,p.z+0.22)}}
-const STARTB=[];function startBtn(F,u,v,y){const p=at(F,u,v,y),face=F.r.clone().negate();blk(p.x,p.z,0.12,0.45,0.12,C.white,y);   // press it: back to the start of the chart
+const STARTB=[];function startBtn(F,u,v,y){const p=at(F,u,v,y),face=F.r.clone().negate();blk(p.x,p.z,0.12,0.45,0.12,C.white,y);   // press it: to the speedrun computer
   addCol({min:V(p.x-0.15,y+0.45,p.z-0.15),max:V(p.x+0.15,y+0.57,p.z+0.15)});const mesh=glowBlock(new THREE.Mesh(new THREE.BoxGeometry(0.3,0.12,0.3),outlined(new THREE.MeshLambertMaterial({color:0x4aa3ff,emissive:0x1a4a7a}))),0x4aa3ff);
-  mesh.position.set(p.x,y+0.51,p.z);scene.add(mesh);txt3d(AREA.txt,'START',V(p.x,y+0.72,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);txt3d(AREA.txt,'BACK TO',V(p.x,y+0.9,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);
+  mesh.position.set(p.x,y+0.51,p.z);scene.add(mesh);txt3d(AREA.txt,'COMPUTER',V(p.x,y+0.72,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);txt3d(AREA.txt,'SPEEDRUN',V(p.x,y+0.9,p.z).addScaledVector(face,-0.06),face,0.13,0xffffff,0x1d4ed8);
   STARTB.push({bc:V(p.x,y+0.57,p.z),bmin:V(p.x-0.22,y+0.38,p.z-0.22),bmax:V(p.x+0.22,y+0.68,p.z+0.22),in:false})}
 function drawTimer(t){}   // (the button's colour says it all now)
 useArea(LOBBY);
@@ -473,7 +473,7 @@ useArea(LOBBY);
     fbox(F,0,0,y-0.25,3.6,3.6,0.5,col);fbox(F,0,0,y-0.22,2.5,2.5,0.5,C.white,Math.PI/4);if(L)death(F,0,0,y,3.6,3.6);   // checkpoint: a square with a white diamond set in it
     for(const s of [-1,1]){fbox(F,s*1.7,0,y+3.4,0.16,3.56,0.16,C.white);fbox(F,0,s*1.7,y+3.4,3.56,0.16,0.16,C.white)}   // and a white halo over it
     LEVELS.push(cpAt('LEVEL '+(L+1),o,yaw,V(o.x-1.8,y-0.5,o.z-1.8),V(o.x+1.8,y+1.6,o.z+1.8),{lvl:L+1}));
-    if(L)startBtn(F,-0.9,1.45,y);   // a blue button by the edge: back to level 1
+    startBtn(F,-0.9,1.45,y);   // a blue button by the edge of every level: to the speedrun computer
     {const bp=o.clone().addScaledVector(from,1.7).setY(y+3.48);txt3d(AREA.txt,LVN[L],bp,from,0.3,col,0xffffff);txt3d(AREA.txt,'LEVEL '+(L+1),bp.clone().setY(y+3.88),from,0.5,0xffffff,col)}   // 3D letters standing on the halo
     for(const s of [-1,1]){const c=at(F,4+rnd()*6,s*(9+rnd()*6),y-5-rnd()*5),w=5+rnd()*5;void c,w}   // (the old block clouds: still worked out, so the course itself stays exactly the same, but no longer drawn)
     let u=1.8,side=1,vo=0,last=0,nS=0;                              // u: how far along; vo: how far the way has stepped sideways
@@ -981,9 +981,9 @@ function checkZones(){const p=S.lastBody;
 const inPad=(t,p)=>{const ox=p.x-t.c.x,oz=p.z-t.c.z;return Math.abs(ox*t.cs-oz*t.sn)<t.e.x&&Math.abs(p.y-t.c.y)<t.e.y&&Math.abs(ox*t.sn+oz*t.cs)<t.e.z};
 function checkPads(){const p=S.lastBody;for(const t of pads){const i=inPad(t,p);if(i&&!t.in)t.go();t.in=i}}
 function checkResets(){const p=S.lastBody;for(const r of resets)if(inA(p,r.min,r.max)&&!(r.not&&inA(p,r.not[0],r.not[1]))){if(r.to)S.cp=r.to();failRun();S.needInit=true;flash(0.3);tap(0.5);return}
-  if(S.cp.lvl>=1&&p.y<floorNear(p)-6){failRun();S.needInit=true;flash(0.3);tap(0.5)}}   // fell off the chart: back to your level's checkpoint
-function floorNear(p){let lo=Infinity;for(const a of AREAS)if(p.x>a.min.x-4&&p.x<a.max.x+4&&p.z>a.min.z-4&&p.z<a.max.z+4&&a.min.y<lo)lo=a.min.y;   // the lowest bit of the course around you (earlier levels too)
-  for(const c of LEVELS)if(Math.abs(p.x-c.pos.x)<6&&Math.abs(p.z-c.pos.z)<6&&c.pos.y<lo)lo=c.pos.y;return lo===Infinity?S.cp.pos.y:lo}   // nothing around you: your checkpoint
+  if(S.cp.lvl>=1&&p.y<floorNear(p)){failRun();S.needInit=true;flash(0.3);tap(0.5)}}   // fell off the chart: back to your level's checkpoint
+function floorNear(p){let lo=Infinity;for(const a of AREAS)if(p.x>a.min.x-10&&p.x<a.max.x+10&&p.z>a.min.z-10&&p.z<a.max.z+10&&a.min.y<lo)lo=a.min.y;   // only the course beneath you counts: you're sent back once you've fallen well below the lowest part of it under you
+  for(const c of LEVELS)if(Math.abs(p.x-c.pos.x)<10&&Math.abs(p.z-c.pos.z)<10&&c.pos.y<lo)lo=c.pos.y;return lo===Infinity?S.cp.pos.y-25:lo-8}   // nothing at all beneath you: you're falling into the drop
 function goTo(cp){stopRun();S.cp=cp;S.needInit=true;flash(0.45);whoosh()}
 const veil=new THREE.Mesh(new THREE.SphereGeometry(0.3,16,10),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,side:THREE.BackSide,depthTest:false,depthWrite:false,fog:false}));
 veil.renderOrder=999;veil.visible=false;camera.add(veil);let veilT=0;   // a quick white fade when you teleport
