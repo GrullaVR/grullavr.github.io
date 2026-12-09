@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-08c">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-09i">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -229,7 +229,8 @@ function oNormals(g){if(g.attributes.oNormal||!g.attributes.normal)return g;cons
 function outlined(m){if(!m||m.userData.outlined)return m;m.userData.outlined=true;m.defines=Object.assign({},m.defines,{NO_RIM:''});   // drawn, it marks the stencil (and gets no soft rim of its own)
   Object.assign(m,{stencilWrite:true,stencilRef:OUT_BIT,stencilWriteMask:OUT_BIT,stencilFuncMask:0xff,stencilFunc:THREE.AlwaysStencilFunc,stencilFail:THREE.KeepStencilOp,stencilZFail:THREE.KeepStencilOp,stencilZPass:THREE.ReplaceStencilOp});m.needsUpdate=true;return m}
 const HULLS=new Set();function hullsNearEyes(cw){for(const h of HULLS){let o=h;while(o.parent)o=o.parent;if(o!==scene){HULLS.delete(h);continue}const g=h.geometry;if(!g.boundingSphere)g.computeBoundingSphere();_hb.copy(g.boundingSphere).applyMatrix4(h.matrixWorld);h.visible=_hb.distanceToPoint(cw)>0.04}}const _hb=new THREE.Sphere();   // your eyes inside (or right at) a body: its outline goes, so it can't fill your view
-function hull(m,geo=null,parent=null){const sk=m&&m.isSkinnedMesh,g=oNormals(geo||m.geometry),h=sk?new THREE.SkinnedMesh(g,OUTLINE):new THREE.Mesh(g,OUTLINE);if(sk){h.bind(m.skeleton,m.bindMatrix);h.bindMode=m.bindMode}   // the fatter copy, fixed to its part (a hand's bends with the fingers)
+const OUTLINE_P=OUTLINE.clone();OUTLINE_P.uniforms=Object.assign({},OUTLINE.uniforms,{uW:{value:0.0036}});   // players' outline: a little thinner than a button's
+function hull(m,geo=null,parent=null,mat=OUTLINE){const sk=m&&m.isSkinnedMesh,g=oNormals(geo||m.geometry),h=sk?new THREE.SkinnedMesh(g,mat):new THREE.Mesh(g,mat);if(sk){h.bind(m.skeleton,m.bindMatrix);h.bindMode=m.bindMode}   // the fatter copy, fixed to its part (a hand's bends with the fingers)
   h.userData.hull=true;HULLS.add(h);h.renderOrder=20;h.castShadow=h.receiveShadow=false;h.frustumCulled=false;(parent||m).add(h);return h}
 if(CFG.shadows){renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true}
 const scene=new THREE.Scene(),HORIZON=0xe3f4ff,ZENITH=0x5aaeff;
@@ -238,6 +239,17 @@ scene.fog=new THREE.Fog(0xf2f5ea,38,200);   // a bright, sunny haze in the dista
 const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.02,400);
 camera.rotation.order='YXZ';
 const rig=new THREE.Group();rig.add(camera);scene.add(rig);
+// ---- wet things mirror the room: blood, guts and anything soaked in it show the lamps, the walls and the sky in their shine, strongest where you see them edge-on.
+//      A small picture of everything round your head is kept up to date, one side of it every few frames (so it never costs a whole frame)
+const WET=(()=>{const rt=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType,generateMipmaps:false}),cc=new THREE.CubeCamera(0.05,30,rt),EVERY=8;let f=0,face=0,ready=false;
+  const CH=THREE.ShaderChunk.envmap_fragment,FCH=CH.split('specularStrength * reflectivity').join('specularStrength * reflectivity * wetF'),ok=FCH!==CH;
+  function mat(m,k){m.envMap=rt.texture;m.combine=THREE.AddOperation;m.reflectivity=k;const o=m.onBeforeCompile,pk=m.customProgramCacheKey;   // a material made wet: it adds what it mirrors to its colour
+    if(ok){m.onBeforeCompile=function(sh,r){if(o)o.call(this,sh,r);sh.fragmentShader=sh.fragmentShader.replace('#include <envmap_fragment>','float wetF=0.15+0.85*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),4.0);\n'+FCH)};m.customProgramCacheKey=function(){return (pk?pk.call(this):'')+'|wet'}}
+    m.needsUpdate=true;return m}
+  function step(at,hide){if(++f<EVERY&&ready)return;f=0;if(!ready){cc.coordinateSystem=renderer.coordinateSystem;cc.updateCoordinateSystem();ready=true}   // one side of the picture each time
+    cc.position.copy(at);cc.updateMatrixWorld(true);const xr=renderer.xr.enabled,prev=renderer.getRenderTarget(),vis=hide.map(o=>o.visible);renderer.xr.enabled=false;hide.forEach(o=>o.visible=false);   // you don't see yourself in it
+    renderer.setRenderTarget(rt,face);renderer.render(scene,cc.children[face]);renderer.setRenderTarget(prev);renderer.xr.enabled=xr;hide.forEach((o,i)=>o.visible=vis[i]);face=(face+1)%6}
+  return {mat,step,tex:rt.texture}})();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 
 scene.add(new THREE.HemisphereLight(0xeef6ff,0xd6e2b4,1.95));
@@ -815,8 +827,8 @@ function bodyHullGeo(B,key){let g=HULLG.get(key);if(g)return g;B.updateWorldMatr
   g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('oNormal',new THREE.Float32BufferAttribute(N,3));g.setIndex(I);g.computeBoundingSphere();HULLG.set(key,g);return g}
 function makeGorilla(color=BASE.fur,q=BASE){const G=makeGorilla0(color,q);G.root.updateMatrixWorld(true);
   G.root.traverse(o=>{if(o.isMesh&&!(o.material.userData&&o.material.userData.shell))for(const m of [].concat(o.material))outlined(m)});   // every part marks the stencil...
-  const main=G.body.children.find(o=>o.isMesh);hull(null,bodyHullGeo(G.body,main.geometry),G.body);   // ...and the line goes round the lot: one for the body,
-  for(const a of G.arms){for(const p of [a.up,a.fo,a.el])hull(p);const sk=a.hand.children.find(o=>o.isSkinnedMesh);if(sk)hull(sk)}   // one for each arm part and each hand
+  const main=G.body.children.find(o=>o.isMesh);hull(null,bodyHullGeo(G.body,main.geometry),G.body,OUTLINE_P);   // ...and the line goes round the lot: one for the body,
+  for(const a of G.arms){for(const p of [a.up,a.fo,a.el])hull(p,null,null,OUTLINE_P);const sk=a.hand.children.find(o=>o.isSkinnedMesh);if(sk)hull(sk,null,null,OUTLINE_P)}   // one for each arm part and each hand
   return G}
 function pmMat(map){const m=new THREE.MeshLambertMaterial({map});m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=gl_FrontFacing?diffuseColor.rgb:vec3(0.34,0.035,0.04);')};m.customProgramCacheKey=()=>'pmfur';return m}   // seen from inside (cut open), it's raw meat
 function makeGorillaPM(color,q){const M=buildModel(q),me=M.pm,R=me.radii,root=new THREE.Group(),body=new THREE.Group(),head=new THREE.Group();root.add(body);body.add(head);
@@ -923,7 +935,7 @@ try{const s9=(localStorage.getItem('grulla-rgb9')||'').split(',').map(Number),s=
   myName=cleanName(localStorage.getItem('grulla-name'));if(META_REQ&&!nameSet){const m=cleanName(localStorage.getItem('grulla-meta'));if(m)myName=m}}catch(e){}
 if(!myName){myName='GRULLA'+Math.floor(100+Math.random()*900);try{localStorage.setItem('grulla-name',myName)}catch(e){}}   // a random name, kept: the same player keeps the same name
 let myColor=rgbHex(myRGB);
-const me=slimArms(makeGorilla(myColor,PLAYER_Q));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
+const _wetP=new THREE.Vector3(),me=slimArms(makeGorilla(myColor,PLAYER_Q));me.body.visible=false;scene.add(me.root);   // your own arms; your body stays hidden
 const hands=[0,1].map(()=>{
   return {last:V(),off:V(),n:V(0,1,0),imp:0,tapT:0,wallT:0,pull:0,prevOff:V(),was:false,coll:false,active:false,reset:true,grip:null,src:null,ray:null,pcDown:false}});
 for(let i=0;i<2;i++){const ray=renderer.xr.getController(i);rig.add(ray);   // each controller's pointing direction turns its hand
@@ -1748,7 +1760,7 @@ addEventListener('blur',()=>{S.keys={}});
 
 await window.__LY?.(0.58);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The lab: the lobby you start in. Kept simple: plain colours, clean shapes, lit like the rest of the game ---------- */
-const DOOR={W:2.0,T:2.6,D:0.2,X:[-7.55,-0.45],Z:134,wm:null};   // the doors off the hallway's two rooms: the doorway's width and height, each side's share of its depth (half the wall), where along the rooms' far wall, that wall
+const DOOR={W:2.0,T:2.6,D:0.2,HX:[-6.5,-1.5],HZ:146,Z:[121,127.5,134,140.5],wm:null};   // the hallway off the lab and its doors: a doorway's width and height, each side's share of its depth (half the wall), the hallway's sides and far end, where along each side the doors are
 const LAB=(()=>{
   const X0=-12,X1=12,Z0=84,Z1=116,H=3.8;
   const PORTAL_MAT=new THREE.ShaderMaterial({uniforms:{t:{value:0}},side:THREE.DoubleSide,   // the portal: a slow whirl of light
@@ -1852,8 +1864,8 @@ const LAB=(()=>{
   box(M.teal,-5.16,1.3,Z1+0.4+0.58,0.04,2.6,1.16);box(M.teal,-2.84,1.3,Z1+0.4+0.58,0.04,2.6,1.16);   // the exit's two doors, swung open into the hallway
 box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ffffff',0.6,0.24);ex.position.set(-4,3.0,Z1-0.02);ex.rotation.y=Math.PI;scene.add(ex)}
   put(BOX,M.col,X0-0.35,H/2+0.25,(Z0+Z1)/2,0,0,0,0.5,H+0.9,Z1-Z0+1.2);put(BOX,M.col,X1+0.35,H/2+0.25,(Z0+Z1)/2,0,0,0,0.5,H+0.9,Z1-Z0+1.2);put(BOX,M.col,0,H/2+0.25,Z0-0.35,0,0,0,X1-X0+1.2,H+0.9,0.5);put(BOX,M.col,0,H+0.45,(Z0+Z1)/2,0,0,0,X1-X0+1.2,0.5,Z1-Z0+1.2);   // the building, seen from outside (walls and roof; the hallway joins on at the south)
-  {// ---------- through the exit: a hallway, and at its end it splits into two rooms
-    const HX0=-5.6,HX1=-2.4,HZ1=126,RX0=-11,RX1=3,RZ1=134,DZ=127,DV0=-4.1,DV1=-3.9;   // the hallway's sides and end; the rooms' outer walls; the wall between them, from DZ back
+  {// ---------- through the exit: one long hallway, with doors down both sides to the other parts of the game (the doors themselves come later)
+    const HX0=DOOR.HX[0],HX1=DOOR.HX[1],HZ1=DOOR.HZ;   // its sides and its far end
     const WM=concrete(L(0xb3b0a8)),FM=concrete(L(0x9d9a92)),CM=concrete(L(0xaeaca6));
     const wp=(x0,z0,x1,z1,nx,nz,y0=0,y1=H)=>{const Lw=Math.hypot(x1-x0,z1-z0);put(PLANE,WM,(x0+x1)/2,(y0+y1)/2,(z0+z1)/2,0,Math.atan2(nx,nz),0,Lw,y1-y0,1)};   // a wall, facing (nx,nz)
     const fl=(x0,z0,x1,z1)=>{put(PLANE,FM,(x0+x1)/2,0,(z0+z1)/2,-Math.PI/2,0,0,x1-x0,z1-z0,1);put(PLANE,CM,(x0+x1)/2,H,(z0+z1)/2,Math.PI/2,0,0,x1-x0,z1-z0,1)};   // floor and ceiling
@@ -1862,17 +1874,14 @@ box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ff
     const both=(x0,z0,x1,z1,nx,nz)=>{wp(x0,z0,x1,z1,nx,nz);bd(x0,z0,x1,z1,nx,nz)};
     wp(-5.2,Z1,-5.2,Z1+0.4,1,0,0,2.6);wp(-2.8,Z1,-2.8,Z1+0.4,-1,0,0,2.6);put(PLANE,WM,-4,2.6,Z1+0.2,Math.PI/2,0,0,2.4,0.4,1);   // the doorway's sides and top, through the wall
     wp(HX0,Z1+0.4,-5.2,Z1+0.4,0,1);wp(-2.8,Z1+0.4,HX1,Z1+0.4,0,1);wp(-5.2,Z1+0.4,-2.8,Z1+0.4,0,1,2.6,H);   // the back of the lab's wall, seen from the hallway
-    fl(HX0,Z1,HX1,HZ1);both(HX0,Z1+0.4,HX0,HZ1,1,0);both(HX1,Z1+0.4,HX1,HZ1,-1,0);   // the hallway
-    fl(RX0,HZ1,RX1,RZ1);both(RX0,HZ1,HX0,HZ1,0,1);both(HX1,HZ1,RX1,HZ1,0,1);both(RX0,HZ1,RX0,RZ1,1,0);both(RX1,HZ1,RX1,RZ1,-1,0);   // the rooms' outer walls
-    DOOR.wm=WM;{const e=[RX0];for(const c of DOOR.X)e.push(c-DOOR.W/2,c+DOOR.W/2);e.push(RX1);   // the far wall, with a doorway in the middle of each room (the doors themselves come later)
-      for(let i=0;i+1<e.length;i++){const a=e[i],b=e[i+1];
-        if(i%2===0){both(a,RZ1,b,RZ1,0,-1);col(i?a:RX0-0.4,0,RZ1,i+2<e.length?b:RX1+0.4,H+0.5,RZ1+0.4)}   // wall beside the doorways
-        else{wp(a,RZ1,b,RZ1,0,-1,DOOR.T,H);put(BOX,M.glow,(a+b)/2,H-0.12,RZ1-0.026,0,0,0,b-a,0.035,0.02);col(a,DOOR.T,RZ1,b,H+0.5,RZ1+0.4)}}}   // over a doorway: the wall and its teal light
-    both(DV0,DZ,DV0,RZ1,-1,0);both(DV1,DZ,DV1,RZ1,1,0);wp(DV0,DZ,DV1,DZ,0,-1);put(BOX,M.dark,(DV0+DV1)/2,0.06,DZ-0.006,0,0,0,DV1-DV0,0.12,0.012);   // the wall between the two rooms
-    for(let z=Z1+2.4;z<HZ1-0.5;z+=3.2)put(BOX,M.lamp,(HX0+HX1)/2,H-0.02,z,0,0,0,0.9,0.03,0.5);for(const x of [-7.6,-0.4])for(const z of [129,132])put(BOX,M.lamp,x,H-0.02,z,0,0,0,1.2,0.03,0.6);   // light panels in the ceiling
-    col(HX0-0.4,-1,Z1,HX1+0.4,0,HZ1);col(RX0-0.4,-1,HZ1-0.4,RX1+0.4,0,RZ1+0.4);col(HX0-0.4,H,Z1,RX1+0.4,H+1,RZ1+0.4);col(RX0-0.4,H,HZ1-0.4,RX1+0.4,H+1,RZ1+0.4);   // floors and ceilings
-    col(HX0-0.4,0,Z1+0.4,HX0,H+0.5,HZ1);col(HX1,0,Z1+0.4,HX1+0.4,H+0.5,HZ1);col(RX0-0.4,0,HZ1-0.4,HX0,H+0.5,HZ1);col(HX1,0,HZ1-0.4,RX1+0.4,H+0.5,HZ1);   // walls you can climb
-    col(RX0-0.4,0,HZ1,RX0,H+0.5,RZ1+0.4);col(RX1,0,HZ1,RX1+0.4,H+0.5,RZ1+0.4);col(DV0,0,DZ,DV1,H+0.5,RZ1)}
+    fl(HX0,Z1,HX1,HZ1);both(HX0,HZ1,HX1,HZ1,0,-1);DOOR.wm=WM;   // its floor and ceiling, and the wall at its end
+    for(const [x,nx] of [[HX0,1],[HX1,-1]]){const e=[Z1+0.4];for(const z of DOOR.Z)e.push(z-DOOR.W/2,z+DOOR.W/2);e.push(HZ1);   // each side, with its doorways
+      for(let i=0;i+1<e.length;i++){const a=e[i],b=e[i+1],c0=nx>0?x-0.4:x,c1=nx>0?x:x+0.4;
+        if(i%2===0){both(x,a,x,b,nx,0);col(c0,0,a,c1,H+0.5,b)}   // wall between the doorways
+        else{wp(x,a,x,b,nx,0,DOOR.T,H);put(BOX,M.glow,x+nx*0.026,H-0.12,(a+b)/2,0,0,0,0.02,0.035,b-a);col(c0,DOOR.T,a,c1,H+0.5,b)}}}   // over a doorway: the wall and its teal light
+    for(let z=Z1+2.4;z<HZ1-0.5;z+=3.2)put(BOX,M.lamp,(HX0+HX1)/2,H-0.02,z,0,0,0,1.6,0.03,0.6);   // light panels in the ceiling
+    {const sg=labSign('PICK A DOOR','#1d2a36','#7ff5e6',3.2,0.62,'EACH ONE GOES SOMEWHERE ELSE');sg.position.set((HX0+HX1)/2,2.75,HZ1-0.03);sg.rotation.y=Math.PI;scene.add(sg)}   // on the wall at the end
+    col(HX0-0.4,-1,Z1,HX1+0.4,0,HZ1+0.4);col(HX0-0.4,H,Z1,HX1+0.4,H+1,HZ1+0.4);col(HX0-0.4,0,HZ1,HX1+0.4,H+0.5,HZ1+0.4)}   // floor, ceiling, the end wall
   // the terminal's desk and screen casing (the keys and screen come from the computer's own code)
   {const pb=(fn,mat,u,y,v,du,h,dv)=>{const [x,z]=pcW(u,v),ax=Math.abs(PC.f[0])>0.5;fn(mat,x,y,z,ax?du:dv,h,ax?dv:du)};const TW=L(0x9aa1a7);Object.assign(TW.userData,{pxLayer:1,pxAmtSet:0.6});pb(solidBox,TW,0.16,PC.top-0.02,0,1.0,0.04,1.8);for(const u of [-0.29,0.61])for(const v of [-0.84,0.84])pb(box,TW,u,(PC.top-0.04)/2,v,0.05,PC.top-0.04,0.05);   // a plain metal table on four legs
     pb(box,TW,0.16,PC.top-0.07,0,0.9,0.06,1.7)}   // the rail under its top
@@ -1882,7 +1891,7 @@ box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ff
     m.receiveShadow=mat===M.floor||mat===M.col;m.castShadow=false;if(mat.transparent)m.renderOrder=2;scene.add(m)}PARTS.clear()}
   const LT=[[0xc4fff1,12,15,8.5,3.5,88],[0xfff0da,11,16,3,3.5,112],[0xf4f8ff,12,17,-2.5,3.5,100],[0x45f0e0,6,9,-6,1.5,87.4]].map(([c,I,d,x,y,z])=>{const l=new THREE.PointLight(c,0,d,2);l.position.set(x,y,z);l.userData.I=I;scene.add(l);return l});   // the cell's light, the one where you start, the middle, the portal
   const hemi=scene.children.find(o=>o.isHemisphereLight),OUT={far:camera.far,fc:scene.fog.color.clone(),fn:scene.fog.near,ff:scene.fog.far,hi:hemi.intensity,hc:hemi.color.clone(),hg:hemi.groundColor.clone(),sun:sun.intensity};
-  const inside=p=>p.y<H+1&&(p.x>X0-0.5&&p.x<X1+0.5&&p.z>Z0-0.5&&p.z<Z1+0.5||p.x>-11.5&&p.x<3.5&&p.z>=Z1+0.5&&p.z<134.5);   // the lab, and the hallway and rooms through its exit
+  const inside=p=>p.y<H+1&&(p.x>X0-0.5&&p.x<X1+0.5&&p.z>Z0-0.5&&p.z<Z1+0.5||p.x>DOOR.HX[0]-0.5&&p.x<DOOR.HX[1]+0.5&&p.z>=Z1+0.5&&p.z<DOOR.HZ+0.5);   // the lab, and its hallway   // the lab, and the hallway and rooms through its exit
   let t=0,zone=null,flick=1,ft=0;
   let lt3=1;
   function look(lab){   // a place's own light and haze (the doors borrow this for a moment, to show the place they lead to as it really is)
@@ -1897,13 +1906,14 @@ box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ff
     if((ft-=dt)<=0){ft=Math.random()<0.18?0.03+Math.random()*0.08:0.2+Math.random()*1.4;flick=Math.random()<0.22?0.15+Math.random()*0.35:1}   // the cell's light stutters
     lt3=0.85+0.15*Math.sin(t*7.3)*Math.sin(t*2.1);if(CELL_LAMP)CELL_LAMP.color.setScalar(0.2+0.8*flick);if(zone)labLights();const bl=Math.pow(Math.max(0,Math.sin(t*3.2)),3);for(const a of AMBER)a.material.color.setRGB(0.55+0.45*bl,0.3+0.33*bl,0.08+0.1*bl)}
   return {X0,X1,Z0,Z1,H,inside,step,portal,finish,box,solidBox,col,put,M,labSign,floor:FL,cell:{x0:CX0,x1:CX1,z0:CZ0,z1:CZ1,door:[DX0,DX1]},SHADE,BOX,CYL,setZone,look,zoneNow:()=>zone,farOf:z=>z==='hotel'?90:OUT.far}})();
-const START_CP=checkpoints.find(c=>c.name==='Start');LAB.portal(-6,86.6,0,'DIFFICULTY CHART',()=>goTo(START_CP));   // through the portal to the chart (the left room's doors go there too, and back)
-/* ---------- Doors between the parts of a server. Each room off the hallway has a pair of swing doors with big glass panels; the place one leads to has the same doors.
-   Through them you see that place live and exactly as it is: the other players, the monsters, the blood, its own sky, sun and haze, drawn for each of your eyes on its own.
-   Push them open from either side (with your hands, or just walk into them) and go straight through: you're there, still in the same server, in another part of it ---------- */
+const START_CP=checkpoints.find(c=>c.name==='Start');   // the chart's start (the way there is the first door on the left in the hallway)
+/* ---------- Doors between the parts of a server. One long hallway off the lab, with doors down both sides, each designed to look like where it goes; the place a door
+   leads to has the same doors, their far side designed to look like the lab. Through a door you see that place live and exactly as it is: the other players, the
+   monsters, the blood, its own sky, sun and haze, drawn for each of your eyes on its own. Push the doors open from either side (with your hands, or just walk into them)
+   and go straight through: you're there, still in the same server, in another part of it. A door with nowhere to go yet is boarded up ---------- */
 const DOORS=(()=>{
-  const {W,T,D}=DOOR,Y=V(0,1,0),BOXG=new THREE.BoxGeometry(1,1,1),_a=V(),_b=V(),_c=V(),_d=V(),NOAP=[];
-  const CASE=new THREE.MeshLambertMaterial({color:0x2b3237}),BRASS=new THREE.MeshLambertMaterial({color:0xc9a24a});   // the dark frame round a doorway, and brass
+  const {W,T,D}=DOOR,Y=V(0,1,0),BOXG=new THREE.BoxGeometry(1,1,1),_a=V(),_b=V(),_c=V(),_d=V(),NOAP=[],LM0=c=>new THREE.MeshLambertMaterial({color:c});
+  const CASE=LM0(0x2b3237),HALO=Object.assign(LM0(C.white),{userData:{pxLayer:1,pxAmtSet:0.45}}),BRASS=LM0(0xc9a24a),WOOD=LM0(0x7a5a3a),DARK=LM0(0x1a1d20);   // door frames, brass, boards
   // one end of a doorway. o: the middle of its threshold, on the plane the doors hang in; n: the way it faces (you go in from that side); r: its right
   function end(x,z,yaw,zone,area,cp,part){const M=new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0,z),n=V(Math.sin(yaw),0,Math.cos(yaw)),o=V(x,0,z);
     return {o,yaw,n,r:V(Math.cos(yaw),0,-Math.sin(yaw)),M,Mi:M.clone().invert(),zone,area,cp,part,clip:new THREE.Plane().setFromNormalAndCoplanarPoint(n,o),eye:[],rts:[],
@@ -1912,40 +1922,51 @@ const DOORS=(()=>{
   function link(a,b){const R=new THREE.Matrix4().makeRotationY(Math.PI);   // in through a's front, out of b's front, turned round so you keep going the same way; and back
     a.X=b.M.clone().multiply(R).multiply(a.Mi);b.X=a.M.clone().multiply(R).multiply(b.Mi);a.dyaw=b.yaw+Math.PI-a.yaw;b.dyaw=-a.dyaw;a.to=b;b.to=a}
 
-  // ---------- the doorways: each side's half of the opening through the wall, a brass threshold, a dark frame round it on the wall, a sign over it
-  function frame(E,add){const cw=0.14,cd=0.045;add(DOOR.wm,-W/2-0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,W/2+0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,0,T+0.01,D/2,W+0.04,0.02,D);add(BRASS,0,0.006,D/2,W,0.012,D);
-    add(CASE,-W/2-cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(CASE,W/2+cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(CASE,0,T+cw/2,D+cd/2,W+2*cw,cw,cd)}
-  const inLab=E=>(m,x,y,z,sx,sy,sz)=>{const p=toW(E,x,y,z);LAB.put(LAB.BOX,m,p.x,p.y,p.z,0,E.yaw,0,sx,sy,sz)};   // indoors: merged in with the rest of the lab
+  // ---------- a doorway: this side's half of the opening through the wall, a brass threshold, a frame round it on the wall, a sign over it
+  function frame(E,add,cas,cw=0.14,cd=0.045){add(DOOR.wm,-W/2-0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,W/2+0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,0,T+0.01,D/2,W+0.04,0.02,D);add(BRASS,0,0.006,D/2,W,0.012,D);
+    add(cas,-W/2-cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(cas,W/2+cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(cas,0,T+cw/2,D+cd/2,W+2*cw,cw,cd)}
+  const inLab=E=>(m,x,y,z,sx,sy,sz,roll=0)=>{const p=toW(E,x,y,z);LAB.put(LAB.BOX,m,p.x,p.y,p.z,0,E.yaw,roll,sx,sy,sz)};   // indoors: merged in with the rest of the lab
   const outside=E=>(m,x,y,z,sx,sy,sz)=>{const b=new THREE.Mesh(BOXG,m);b.scale.set(sx,sy,sz);toW(E,x,y,z,b.position);b.rotation.y=E.yaw;b.castShadow=b.receiveShadow=true;scene.add(b);return b};   // out in the sun: its own pieces, casting shadows
   const solid=(E,x0,y0,z0,x1,y1,z1)=>{const p=toW(E,x0,y0,z0),q=toW(E,x1,y1,z1);addCol({min:V(Math.min(p.x,q.x),Math.min(p.y,q.y),Math.min(p.z,q.z)),max:V(Math.max(p.x,q.x),Math.max(p.y,q.y),Math.max(p.z,q.z))})};   // (doorways only ever face along the map's axes)
-  function sign(E,title,sub){const c=document.createElement('canvas');c.width=640;c.height=168;const g=c.getContext('2d'),tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;
+  const hex=c=>'#'+c.toString(16).padStart(6,'0');
+  function sign(E,title,sub,look={}){const c=document.createElement('canvas');c.width=640;c.height=168;const g=c.getContext('2d'),tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;
     const m=new THREE.Mesh(new THREE.PlaneGeometry(W+0.6,(W+0.6)*168/640),new THREE.MeshBasicMaterial({map:tx}));toW(E,0,T+0.56,D+0.052,m.position);m.rotation.y=E.yaw;scene.add(m);
-    const draw=s=>{g.fillStyle='#1d2a36';g.fillRect(0,0,640,168);g.fillStyle='#7ff5e6';g.fillRect(0,0,640,5);g.fillRect(0,163,640,5);pxText(g,title,320,62,50,'#7ff5e6','center',600);pxText(g,s,320,126,30,'#ffd60a','center',600);tx.needsUpdate=true};
+    const draw=s=>{g.fillStyle=look.bg||'#1d2a36';g.fillRect(0,0,640,168);
+      if(look.stripe){const w=640/look.stripe.length;look.stripe.forEach((k,i)=>{g.fillStyle=hex(k);g.fillRect(Math.floor(i*w),0,Math.ceil(w),9);g.fillRect(Math.floor(i*w),159,Math.ceil(w),9)})}   // the chart's: a strip of its door's colours, top and bottom
+      else{g.fillStyle=look.fg||'#7ff5e6';g.fillRect(0,0,640,5);g.fillRect(0,163,640,5)}
+      pxText(g,title,320,64,50,look.fg||'#7ff5e6','center',600);pxText(g,s,320,124,30,'#ffd60a','center',600);tx.needsUpdate=true};
     draw(sub);return draw}
 
-  // ---------- the doors: two leaves on spring hinges that swing either way and settle shut. Each is drawn twice, cut at the doorway's plane: the part on this side
-  //            here, and the part that has swung through over there (pushed open from the lab, a door is seen swinging out into the chart; and the other way)
-  const tk=0.05,wl=W/2-0.03,K=7,C=2.4,MAXA=1.65,LEAVES=[],_lm=new THREE.Matrix4();
-  const LG=(()=>{const bx=(x0,y0,z0,x1,y1,z1)=>{const g=BOXG.clone();g.scale(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g};   // a leaf, out from its hinge along x
-    const y0=0.014,y1=T-0.012,gx0=0.17,gx1=wl-0.15,gy0=1.08,gy1=T-0.32,h=tk/2,paint=[],brass=[],steel=[];
-    paint.push(bx(0,y0,-h,gx0,y1,h),bx(gx1,y0,-h,wl,y1,h),bx(gx0,y0,-h,gx1,gy0,h),bx(gx0,gy1,-h,gx1,y1,h));   // stiles and rails round a tall glass panel
-    for(const s of [1,-1]){const z0=s>0?h:-h-0.01,z1=s>0?h+0.01:-h;   // and on both faces: a brass bead round the glass, a brass push plate, a steel kick plate
-      brass.push(bx(gx0-0.03,gy0-0.03,z0,gx1+0.03,gy0,z1),bx(gx0-0.03,gy1,z0,gx1+0.03,gy1+0.03,z1),bx(gx0-0.03,gy0,z0,gx0,gy1,z1),bx(gx1,gy0,z0,gx1+0.03,gy1,z1),bx(wl-0.44,0.78,s>0?h:-h-0.005,wl-0.08,1.0,s>0?h+0.005:-h));
-      steel.push(bx(0.04,0.03,s>0?h:-h-0.004,wl-0.04,0.3,s>0?h+0.004:-h))}
-    const m=a=>mergeGeometries(a,false);return {paint:m(paint),brass:m(brass),steel:m(steel),glass:bx(gx0,gy0,0.002,gx1,gy1,0.006)}})();
-  const LM=(c,clip,o={})=>{const m=new THREE.MeshLambertMaterial(Object.assign({color:c},o));if(clip){m.clippingPlanes=[clip];m.clipShadows=true}return m};
-  const mats=(clip,frost)=>({paint:LM(0x1f6f8b,clip),brass:LM(0xc9a24a,clip),steel:LM(0xa3aaae,clip),glass:frost?LM(0xc4d2d6,null):LM(0xd6eef3,clip,{transparent:true,opacity:0.13,depthWrite:false,side:THREE.DoubleSide})});
-  function leafMesh(mt){const g=new THREE.Group();g.matrixAutoUpdate=false;for(const k of ['paint','brass','steel','glass']){const m=new THREE.Mesh(LG[k],mt[k]);m.castShadow=k!=='glass';m.receiveShadow=true;if(mt[k].transparent)m.renderOrder=3;g.add(m)}scene.add(g);return g}
+  // ---------- the doors themselves: two leaves on spring hinges that swing either way and settle shut. Each is drawn twice, cut at the doorway's plane: the part on this
+  //            side here, and the part that has swung through over there (pushed open from the lab, a door is seen swinging out into the chart; and the other way)
+  const tk=0.05,wl=W/2-0.009,K=7,DAMP=2.4,MAXA=1.65,LEAVES=[],_lm=new THREE.Matrix4(),SQ2=Math.SQRT2;
+  const bx=(x0,y0,z0,x1,y1,z1)=>{const g=BOXG.clone();g.scale(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g};
+  const slab=(pts,z0,z1)=>{const g=new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x,y])=>new THREE.Vector2(x,y))),{depth:z1-z0,bevelEnabled:false});g.translate(0,0,z0);return g};   // a flat shape, given thickness
+  const DESIGNS={   // what a leaf is made of: pieces, each a shape and its paint (or glass), in the leaf's own frame (out from its hinge along x)
+    plain:()=>{const y0=0.014,y1=T-0.012,gx0=0.17,gx1=wl-0.15,gy0=1.08,gy1=T-0.32,h=tk/2,brass=[],steel=[];   // a lab's swing door: a tall glass panel, brass bead and push plates, steel kick plates
+      for(const s of [1,-1]){const z0=s>0?h:-h-0.01,z1=s>0?h+0.01:-h;brass.push(bx(gx0-0.03,gy0-0.03,z0,gx1+0.03,gy0,z1),bx(gx0-0.03,gy1,z0,gx1+0.03,gy1+0.03,z1),bx(gx0-0.03,gy0,z0,gx0,gy1,z1),bx(gx1,gy0,z0,gx1+0.03,gy1,z1),bx(wl-0.44,0.78,s>0?h:-h-0.005,wl-0.08,1.0,s>0?h+0.005:-h));steel.push(bx(0.04,0.03,s>0?h:-h-0.004,wl-0.04,0.3,s>0?h+0.004:-h))}
+      const m=a=>mergeGeometries(a,false);return [{g:m([bx(0,y0,-h,gx0,y1,h),bx(gx1,y0,-h,wl,y1,h),bx(gx0,y0,-h,gx1,gy0,h),bx(gx0,gy1,-h,gx1,y1,h)]),c:0x1f6f8b},{g:m(brass),c:0xc9a24a},{g:m(steel),c:0xa3aaae},{g:bx(gx0,gy0,0.002,gx1,gy1,0.006),glass:true}]},
+    checkpoint:right=>{const d=0.86,b=0.085,cy=1.3,di=d-b*SQ2,e=-0.003,y0=0.014,y1=T-0.012,he=-W/2+0.006,h=tk/2;   // the chart's checkpoint pad: level 1's green, a white diamond set in it, and the diamond is a window
+      const P=[[[he,y0],[e,y0],[e,cy-d-e],[-d,cy],[e,cy+d+e],[e,y1],[he,y1]],[[e,cy-d-e],[-d,cy],[e,cy+d+e],[e,cy+di+e],[-di,cy],[e,cy-di-e]],[[e,cy-di-e],[-di,cy],[e,cy+di+e]]]   // the left door's half of it: the green round it, the white band, the glass
+        .map(pts=>right?pts.map(([x,y])=>[-x,y]).reverse():pts),to=new THREE.Matrix4().makeRotationY(right?Math.PI:0).setPosition((right?1:-1)*(W/2-0.006),0,0).invert();
+      return [{g:slab(P[0],-h,h),c:0x4cc95a},{g:slab(P[1],-h-0.005,h+0.005),c:C.white},{g:slab(P[2],0.002,0.006),glass:true}].map(q=>(q.g.applyMatrix4(to),q))}};   // (from where it hangs shut to its own frame)
+  const LM=(c,clip,o={})=>{const m=new THREE.MeshLambertMaterial(Object.assign({color:c},o));m.userData.pxLayer=1;m.clippingPlanes=[clip];m.clipShadows=true;return m};
+  const GLASS=clip=>LM(0xd6eef3,clip,{transparent:true,opacity:0.13,depthWrite:false,side:THREE.DoubleSide});
+  function leafMesh(parts,clip){const g=new THREE.Group();g.matrixAutoUpdate=false;for(const q of parts){const m=new THREE.Mesh(q.g,q.glass?GLASS(clip):LM(q.c,clip));m.castShadow=!q.glass;m.receiveShadow=true;if(q.glass)m.renderOrder=3;g.add(m)}scene.add(g);return g}
   function place(L){_lm.makeRotationY(L.sx*L.phi+(L.sx>0?Math.PI:0)).setPosition(L.hx,0,0);L.gA.matrix.multiplyMatrices(L.E.M,_lm);L.gA.updateMatrixWorld(true);
-    if(L.gB){L.gB.matrix.multiplyMatrices(L.E.X,L.gA.matrix);L.gB.updateMatrixWorld(true)}}
-  function hang(E,locked){for(const sx of [-1,1]){const L={E,sx,hx:sx*(W/2-0.015),phi:0,w:0,locked};L.gA=leafMesh(mats(locked?null:E.clip,locked));if(!locked)L.gB=leafMesh(mats(E.to.clip,false));place(L);LEAVES.push(L)}}
+    L.gB.matrix.multiplyMatrices(L.E.X,L.gA.matrix);L.gB.updateMatrixWorld(true)}
+  function hang(E,design='plain'){for(const sx of [-1,1]){const parts=DESIGNS[design](sx>0),L={E,sx,hx:sx*(W/2-0.006),phi:0,w:0};L.gA=leafMesh(parts,E.clip);L.gB=leafMesh(parts,E.to.clip);place(L);LEAVES.push(L)}}
+  // a door with nowhere to go yet: plain leaves, two boards nailed across, a padlock
+  function boarded(E,col){const add=inLab(E),m=LM0(col);add(DARK,0,T/2,-0.12,W,T,0.02);add(m,-W/4,T/2,0.06,W/2-0.006,T-0.02,0.05);add(m,W/4,T/2,0.06,W/2-0.006,T-0.02,0.05);
+    for(const s of [1,-1])add(WOOD,0,1.3,D+(s>0?0.065:0.105),W+0.35,0.2,0.04,s*0.52);add(BRASS,0,1.3,D+0.15,0.12,0.15,0.05);solid(E,-W/2,0,-0.15,W/2,T,0.12)}
+
   const PAIRS=[],LIVE=[];   // the doorways that lead somewhere, and both ends of each
   function pushers(){const out=[],add=(p,r,h)=>{for(const P of PAIRS){if(p.distanceTo(P.a.o)<3.2)out.push({a:P.a,p:p.clone(),r,h});else if(p.distanceTo(P.b.o)<3.2)out.push({a:P.a,p:p.clone().applyMatrix4(P.b.X),r,h})}};   // (on the far side: carried back through)
     const hw=camera.getWorldPosition(_d);add(hw,0.12);add(S.lastBody,CFG.bodyRadius+0.03);if(S.mode==='vr')for(let i=0;i<2;i++)if(hands[i].active)add(handPos(i,hw),CFG.handRadius+0.012,hands[i]);   // you: head, body and hands
     for(const o of others.values())if(o.init){add(o.h,0.12);add(_c.copy(o.h).addScaledVector(Y,-0.45),0.2);add(o.l,0.06);add(o.r,0.06)}   // and everyone else, so a door moves the same for all
     return out}
   function swing(dt){if(!LEAVES.length)return;const P=pushers();
-    for(const L of LEAVES){if(L.locked)continue;const prev=L.phi;L.w+=-K*L.phi*dt;L.w*=Math.exp(-C*dt);L.phi+=L.w*dt;let hit=null;   // a spring pulls it shut: it swings past a little, then settles
+    for(const L of LEAVES){const prev=L.phi;L.w+=-K*L.phi*dt;L.w*=Math.exp(-DAMP*dt);L.phi+=L.w*dt;let hit=null;   // a spring pulls it shut: it swings past a little, then settles
       for(const p of P){if(p.a!==L.E)continue;const q=_c.copy(p.p).applyMatrix4(L.E.Mi);if(q.y<-p.r||q.y>T+p.r)continue;
         const dx=q.x-L.hx,rho=Math.hypot(dx,q.z),cl=tk/2+p.r;if(rho>wl+p.r||rho<cl+0.03)continue;
         const ph=Math.atan2(q.z,-L.sx*dx),del=Math.asin(Math.min(1,cl/rho));if(Math.abs(ph-L.phi)>=del)continue;   // where it is round the hinge, and how far round the leaf must keep from it
@@ -1953,7 +1974,7 @@ const DOORS=(()=>{
       if(hit){L.w=Math.max(-8,Math.min(8,1.3*(L.phi-prev)/dt));if(hit.h&&Math.abs(L.phi-prev)>0.003)buzz(hit.h,0.12,8)}
       if(Math.abs(L.phi)>MAXA){L.phi=Math.sign(L.phi)*MAXA;L.w*=-0.25}   // as far as it goes, back against the wall
       place(L)}}
-  const open=()=>{let m=0;for(const L of LEAVES)if(!L.locked)m=Math.max(m,Math.abs(L.phi));return Math.min(1,m/1.1)};
+  const open=()=>{let m=0;for(const L of LEAVES)m=Math.max(m,Math.abs(L.phi));return Math.min(1,m/1.1)};
 
   // ---------- the view through. For each of your eyes, the far side drawn from where that eye would be if the two doorways were one; only the part of the picture
   //            the doorway covers, at the eye's own sharpness; with nothing between that eye and the far doorway (its plane is the picture's near edge)
@@ -1978,7 +1999,7 @@ const DOORS=(()=>{
         if(s<-0.19)continue;const r=R1;   // behind it: its back is solid
         if(s<=0.002){r[0]=r[1]=-1;r[2]=r[3]=1}   // this eye is already in the doorway: all it sees that way is the far side
         else{if(!rectOf(cam,E.quad,r))continue;let ok=true;for(const ap of seen){if(!rectOf(cam,ap,R2)){ok=false;break}r[0]=Math.max(r[0],R2[0]);r[1]=Math.max(r[1],R2[1]);r[2]=Math.min(r[2],R2[2]);r[3]=Math.min(r[3],R2[3])}
-          if(!ok||r[0]>=r[2]||r[1]>=r[3])continue}   // seen only through another opening (down the hallway, or from the lab through its exit): no more than shows through that
+          if(!ok||r[0]>=r[2]||r[1]>=r[3])continue}   // seen only through another opening (from the lab, through its exit): no more than shows through that
         const px0=Math.floor((r[0]+1)/2*vp.z),py0=Math.floor((r[1]+1)/2*vp.w),px1=Math.ceil((r[2]+1)/2*vp.z),py1=Math.ceil((r[3]+1)/2*vp.w),rw=px1-px0,rh=py1-py0;if(rw<2||rh<2)continue;
         const rt=rtFor(E,i,vp.z,vp.w),tw=Math.min(rw,rt.width),th=Math.min(rh,rt.height);
         VC.matrixWorld.multiplyMatrices(E.X,cam.matrixWorld);VC.matrixWorldInverse.copy(VC.matrixWorld).invert();VC.layers.mask=cam.layers.mask;   // your eye, carried through the doorway
@@ -2021,21 +2042,23 @@ const DOORS=(()=>{
   function near(p,from,out){out.copy(p);via=false;let best=from.distanceTo(p);for(const E of LIVE){const d=from.distanceTo(E.o)+E.to.o.distanceTo(p);if(d<best){best=d;out.copy(p).applyMatrix4(E.to.X);via=true}}return out}   // someone heard (or seen) through a doorway: where they look to be from here
   function dist(a,b){let d=a.distanceTo(b);for(const E of LIVE)d=Math.min(d,a.distanceTo(E.o)+E.to.o.distanceTo(b));return d}   // how far apart two places are, going through a doorway if that's shorter
 
-  // ---------- the doors there are: the left room's leads to the difficulty chart's lobby (and back); the right room's is locked for now
-  const A=end(DOOR.X[0],DOOR.Z+D,Math.PI,'lab',LAB_AREA,LAB_CP,'lab'),B=end(0,38.5+OUTZ,Math.PI,false,LOBBY,START_CP,'chart'),E2=end(DOOR.X[1],DOOR.Z+D,Math.PI,'lab',LAB_AREA,LAB_CP,'lab');
-  link(A,B);PAIRS.push({a:A,b:B});LIVE.push(A,B);
-  const EXIT=[V(-5.2,0,LAB.Z1),V(-2.8,0,LAB.Z1),V(-2.8,2.6,LAB.Z1),V(-5.2,2.6,LAB.Z1)],HALL=[V(-5.6,0,126),V(-2.4,0,126),V(-2.4,LAB.H,126),V(-5.6,LAB.H,126)];
-  A.seen=p=>!LAB.inside(p)?null:p.z>=126?(p.x<-3.9||p.z<127.2?NOAP:null):p.z>=LAB.Z1+0.2?[HALL]:[EXIT,HALL];   // from its room, down the hallway, or from the lab through its exit and the hallway
+  // ---------- the doors there are. The hallway's doorways, down its left side then its right; the first on the left goes to the difficulty chart's lobby (and back),
+  //            the rest are boarded up for now
+  const SLOTS=[];for(const [x,yaw] of [[DOOR.HX[1]+D,-Math.PI/2],[DOOR.HX[0]-D,Math.PI/2]])for(const z of DOOR.Z)SLOTS.push([x,z,yaw]);
+  const A=end(...SLOTS[0],'lab',LAB_AREA,LAB_CP,'lab'),B=end(0,38.5+OUTZ,Math.PI,false,LOBBY,START_CP,'chart');link(A,B);PAIRS.push({a:A,b:B});LIVE.push(A,B);
+  const EXIT=[V(-5.2,0,LAB.Z1),V(-2.8,0,LAB.Z1),V(-2.8,2.6,LAB.Z1),V(-5.2,2.6,LAB.Z1)];
+  A.seen=p=>!LAB.inside(p)?null:p.z>=LAB.Z1+0.2?NOAP:[EXIT];   // from the hallway; or from the lab, through its exit
   B.seen=p=>LAB.inside(p)||HOTEL.inside(p)?null:NOAP;
-  frame(A,inLab(A));frame(E2,inLab(E2));frame(B,outside(B));
+  frame(A,inLab(A),HALO,0.16,0.16);frame(B,outside(B),HALO,0.16,0.16);   // the chart's doorway, both ends: framed in white like a checkpoint's halo
   {const o=outside(B),bw=0.95,bh=T+1.2,z0=-0.25,M=LAB.M.col;   // the lobby's end: a piece of the lab's own wall standing in the grass, closed at the back
     o(M,-W/2-0.02-(bw-0.02)/2,bh/2,(D+z0)/2,bw-0.02,bh,D-z0);o(M,W/2+0.02+(bw-0.02)/2,bh/2,(D+z0)/2,bw-0.02,bh,D-z0);o(M,0,(T+0.02+bh)/2,(D+z0)/2,W+0.04,bh-T-0.02,D-z0);o(M,0,T/2,z0+0.02,W,T,0.04);o(CASE,0,bh+0.05,(D+z0)/2,W+2*bw+0.1,0.1,D-z0+0.1);
     solid(B,-W/2-bw,0,z0,-W/2,bh,D);solid(B,W/2,0,z0,W/2+bw,bh,D);solid(B,-W/2,T,z0,W/2,bh,D);solid(B,-W/2,0,z0,W/2,T,z0+0.04)}
-  addCol({min:V(A.o.x-W/2,-1,DOOR.Z+0.4),max:V(A.o.x+W/2,0,DOOR.Z+1.7)});addCol({min:V(A.o.x-W/2-0.3,0,DOOR.Z+1.5),max:V(A.o.x+W/2+0.3,T+0.6,DOOR.Z+1.7)});   // behind the left room's doorway, where nobody ever gets to: ground, and a stop
-  hang(A,false);hang(E2,true);surface(A);surface(B);
-  LAB.put(LAB.BOX,LAB.M.dark,E2.o.x,T/2,DOOR.Z+0.35,0,0,0,W,T,0.02);LAB.col(E2.o.x-W/2,0,DOOR.Z+0.13,E2.o.x+W/2,T,DOOR.Z+0.27);   // the right room's door: shut and locked
-  const sA=sign(A,NAMES.chart,many(0)),sB=sign(B,NAMES.lab,many(0));sign(E2,'COMING SOON','LOCKED FOR NOW');SIGNS.push(()=>sA(many(cnt.chart)),()=>sB(many(cnt.lab)));
-  return {step,cross,render,near,dist,via:()=>via,open,partOf,count:()=>cnt,where,sunArea,NAMES,A,B,E2,LEAVES,PAIRS}})();
+  solid(A,-W/2,-1,-1.5,W/2,0,-0.2);solid(A,-W/2-0.3,0,-1.7,W/2+0.3,T+0.6,-1.5);   // behind the chart's doorway, where nobody ever gets to: ground, and a stop
+  hang(A,'checkpoint');surface(A);surface(B);
+  const sA=sign(A,NAMES.chart,many(0)),sB=sign(B,NAMES.lab,many(0));SIGNS.push(()=>sA(many(cnt.chart)),()=>sB(many(cnt.lab)));
+  const SHUT=[0x3b4a5a,0x5a2f2f,0x3f5a3a,0x2f3f66,0x5a4a2f,0x4a3a5a,0x2f5a57];
+  SLOTS.slice(1).forEach((s,i)=>{const E=end(...s,'lab',LAB_AREA,LAB_CP,'lab');frame(E,inLab(E),CASE);boarded(E,SHUT[i%SHUT.length]);sign(E,'COMING SOON','LOCKED FOR NOW')});
+  return {step,cross,render,near,dist,via:()=>via,open,partOf,count:()=>cnt,where,sunArea,NAMES,A,B,LEAVES,PAIRS,SLOTS}})();
 
 await window.__LY?.(0.62);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The hotel: an old, grand hotel, through the HOTEL portal in the lab. Laid out at 60.5 x 28 and built at 0.7 of that (about 42 x 20 m), on two floors.
@@ -2259,7 +2282,7 @@ const NB=BASE.body||{sx:0.2,sy:-0.15,z:-0.03};const SHL=k=>V((k?-1:1)*(NB.sx??0.
 
 // ---- blood: drops that fly and stick where they land, stains, pools, chunks, stumps that keep bleeding, blood on your view
 const TEAR=(()=>{const g=new THREE.SphereGeometry(1,14,10),p=g.attributes.position;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(y<0){const t=-y,k=1-0.55*t*t;y=-t*(1+0.9*t);x*=k;z*=k}p.setXYZ(i,x,y,z)}g.computeVertexNormals();return g})();   // a drop: round at the front, a tail behind
-const BLN=2400,bld=new THREE.InstancedMesh(TEAR,new THREE.MeshPhongMaterial({color:0xffffff,specular:0x7a3030,shininess:140}),BLN);   // smooth, wet drops
+const BLN=2400,bld=new THREE.InstancedMesh(TEAR,WET.mat(new THREE.MeshPhongMaterial({color:0xffffff,specular:0x7a3030,shininess:140}),0.35),BLN);   // smooth, wet drops
 bld.frustumCulled=false;bld.instanceMatrix.setUsage(THREE.DynamicDrawUsage);bld.count=0;scene.add(bld);
 const bA=new Uint8Array(BLN),bP=new Float32Array(BLN*3),bV=new Float32Array(BLN*3),bL=new Float32Array(BLN),bS=new Float32Array(BLN);let bI=0;
 const bPrev=new Int32Array(BLN).fill(-1),bSeq=new Uint32Array(BLN),bPS=new Uint32Array(BLN),bNoSplash=new Uint8Array(BLN);let bSeqN=1;   // a drop can hang on to the one before it: a stream
@@ -2371,7 +2394,7 @@ const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[];let clock=0,
     const b=F.box,u0=Math.max(b.min.getComponent(F.ua),iu*TS),u1=Math.min(b.max.getComponent(F.ua),(iu+1)*TS),v0=Math.max(b.min.getComponent(F.va),iv*TS),v1=Math.min(b.max.getComponent(F.va),(iv+1)*TS);
     if(u1-u0<0.02||v1-v0<0.02){tiles.set(key,null);return null}const w=u1-u0,h=v1-v0,W=Math.min(512,Math.ceil(w*PX)),H=Math.min(512,Math.ceil(h*PX));
     const cv=document.createElement('canvas');cv.width=W;cv.height=H;const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
-    const mat=new THREE.MeshPhongMaterial({map:tex,bumpMap:tex,bumpScale:2,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,specular:0x5a2626,shininess:95});
+    const mat=WET.mat(new THREE.MeshPhongMaterial({map:tex,bumpMap:tex,bumpScale:2,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,specular:0x5a2626,shininess:95}),0.45);
     const X=AV[F.ua].clone(),Y=AV[F.va].clone(),Z=AV[F.a].clone().multiplyScalar(F.sg);let sx=1;if(_t1.crossVectors(X,Y).dot(Z)<0){X.negate();sx=-1}
     const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);m.matrixAutoUpdate=false;const ctr=V();ctr.setComponent(F.ua,(u0+u1)/2);ctr.setComponent(F.va,(v0+v1)/2);ctr.setComponent(F.a,F.c+F.sg*0.003);
     m.matrix.makeBasis(X,Y,Z).setPosition(ctr);m.renderOrder=1;scene.add(m);
@@ -2418,7 +2441,7 @@ function stepBlood(dt){bTick++;let any=false;camera.getWorldPosition(_bc);for(le
   stepMist(dt);stepJets(dt);drawBlood();PAINT.step(dt);stepBodyDrips(dt);stepViewRuns(dt);dec.count=Math.max(dec.count,dcHi);pool.count=plHi;drip.count=drHi;
   BT+=dt;BT_U.value=BT;for(const d of DRIPS){if(d.len>=d.max)continue;d.len=Math.min(d.max,d.len+d.sp*dt*(1-0.7*d.len/d.max));_m4.compose(d.p,d.q,_s4.set(d.w,d.len,1));drip.setMatrixAt(d.i,_m4);drip.instanceMatrix.needsUpdate=true}   // runs creep down, slowing
   for(const pl of POOLS){if(pl.s>=pl.max)continue;pl.s=Math.min(pl.max,pl.s+pl.rate*dt*(1-0.6*pl.s/pl.max));if(pl.box){if(pl.s>pl.ps*1.2+0.015){pl.ps=pl.s;PAINT.splat(pl.box,pl.p,pl.n,pl.s,'pool',null,1,pl.art,pl.s<0.06?0.9:0.5)}continue}_m4.compose(_p4.copy(pl.p).addScaledVector(pl.n,0.003),pl.q,_s4.set(pl.s,pl.s,1));pool.setMatrixAt(pl.i,_m4);pool.instanceMatrix.needsUpdate=true}}   // spreading, slowing as it gets big
-const CKN=90,chk=new THREE.InstancedMesh((()=>{const g=new THREE.SphereGeometry(0.6,12,9),p=g.attributes.position;for(let i=0;i<p.count;i++){const k=0.75+Math.sin(p.getX(i)*9)*0.12+Math.sin(p.getY(i)*11+p.getZ(i)*7)*0.13;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k*0.8,p.getZ(i)*k*1.15)}g.computeVertexNormals();return g})(),new THREE.MeshPhongMaterial({color:0xffffff,specular:0x442222,shininess:45}),CKN);chk.frustumCulled=false;scene.add(chk);   // lumpy, wet
+const CKN=90,chk=new THREE.InstancedMesh((()=>{const g=new THREE.SphereGeometry(0.6,12,9),p=g.attributes.position;for(let i=0;i<p.count;i++){const k=0.75+Math.sin(p.getX(i)*9)*0.12+Math.sin(p.getY(i)*11+p.getZ(i)*7)*0.13;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k*0.8,p.getZ(i)*k*1.15)}g.computeVertexNormals();return g})(),WET.mat(new THREE.MeshPhongMaterial({color:0xffffff,specular:0x6a3030,shininess:90}),0.35),CKN);chk.frustumCulled=false;scene.add(chk);   // lumpy, wet
 const CK=[];for(let i=0;i<CKN;i++){chk.setMatrixAt(i,Z0);chk.setColorAt(i,_c4.setHex([0x7a0d0d,0xa8323a,0x5c0606,0xe8dcc8,0xc0485a][i%5]));CK.push({p:V(),v:V(),r:V(),q:new THREE.Quaternion(),s:0,t:0})}let ckI=0;
 function chunks(p,n,speed,size=1){for(let k=0;k<n;k++){const c=CK[ckI];ckI=(ckI+1)%CKN;c.p.copy(p);c.v.set((Math.random()-0.5)*2,Math.random()*1.2+0.2,(Math.random()-0.5)*2).multiplyScalar(speed);   // bits of flesh and bone
   c.r.set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).multiplyScalar(14);c.q.identity();c.s=(0.03+Math.random()*0.05)*size;c.t=25}}
@@ -2427,18 +2450,116 @@ function stepChunks(dt){let any=false;for(let i=0;i<CKN;i++){const c=CK[i];if(c.
     _n4.set(0,0,0);if(pushOut(c.p,c.s*0.5,_n4,0)&&_n4.lengthSq()>0){_n4.normalize();const vn=c.v.dot(_n4);if(vn<0){if(vn<-2.5){const pp=c.p.clone().addScaledVector(_n4,-c.s*0.5),bx=pp.y<0.03?(LAB.inside(pp)?LAB.floor:PAINT.GROUND):(HIT&&!HIT.mover?HIT:null),kd=Math.hypot(c.v.x,c.v.z)>1.5?'smear':'round';if(bx)PAINT.splat(bx,pp,_n4,0.08+Math.random()*0.1,kd,c.v.clone(),1.6,false);else stain(pp,_n4,0.08+Math.random()*0.1,0,{kind:kd,dir:c.v.clone(),stretch:1.6,art:false})}c.v.addScaledVector(_n4,-1.3*vn).multiplyScalar(0.55);c.r.multiplyScalar(0.5)}}}
   _m4.compose(c.p,c.q,_s4.setScalar(c.t>1?c.s:c.s*c.t));chk.setMatrixAt(i,_m4);if(c.t<=0)chk.setMatrixAt(i,Z0)}if(any)chk.instanceMatrix.needsUpdate=true;chk.visible=any}
 // ---- guts and strands: soft ropes that hang, stretch between pieces and tear loose (intestines pouring out, tendons and muscle snapping)
-const _rpC=V(),_rpN=V(),_cb=new THREE.Color(),RPN=900,ropeMesh=new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,8),new THREE.MeshPhongMaterial({color:0xffffff,specular:0x553333,shininess:55}),RPN);ropeMesh.frustumCulled=false;scene.add(ropeMesh);
-for(let i=0;i<RPN;i++){ropeMesh.setMatrixAt(i,Z0);ropeMesh.setColorAt(i,_c4.setHex(0xffffff))}
-const ROPES=[];let ropeUsed=0;
+const _rpC=V(),_rpN=V();
+// ---- guts and strands are drawn as smooth wet tubes, not beads: one continuous skin along a curve through each one's points. Stretched, it thins, and just before
+//      it snaps it necks down to a thread at the point that will give; it flares where it's rooted in the flesh and frays where it tore. Intestines swell in soft lumps
+//      that creep along them, sag, and lie squashed flat on the floor, with fine blood vessels running round their glossy skin; muscle is fibrous, the windpipe ringed,
+//      tendons pearly; all of it wet
+const TUBE=(()=>{const MAXV=60000,MAXI=330000,MS=600,pos=new Float32Array(MAXV*3),nor=new Float32Array(MAXV*3),col=new Float32Array(MAXV*3),uvk=new Float32Array(MAXV*4),idx=new Uint32Array(MAXI);
+  const geo=new THREE.BufferGeometry(),A=(a,n)=>new THREE.BufferAttribute(a,n).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position',A(pos,3));geo.setAttribute('normal',A(nor,3));geo.setAttribute('color',A(col,3));geo.setAttribute('aUVK',A(uvk,4));geo.setIndex(A(idx,1));
+  const KIND={strand:0,gut:1,artery:2,vein:3,nerve:4,muscle:5,tendon:6,fascia:7,throat:8,flesh:9,goo:10,spine:11};
+  const DETAIL=`float tH=0.0;   // how its surface rises and dips (in metres), for the light to catch; every pattern goes a whole number of times round it, so there's no seam
+  {float u=vUVK.x,v=vUVK.y,k=vUVK.z,c=cos(v*6.2832);
+    if(k>0.5&&k<1.5){float a=u*571.0+0.7*sin(v*12.566+u*40.0),vs=(1.0-smoothstep(0.0,0.16,abs(sin(a))))*(0.3+0.7*(0.5+0.5*c))*(0.6+0.4*sin(u*61.0+v*6.2832))*fdp(a);   // intestine: fine vessels running round it from the side it hung by, branching thinner
+      float fat=smoothstep(0.78,0.97,c)*(0.55+0.45*sin(u*53.0+v*6.2832)*sin(u*19.0+1.3));   // and along that side, a yellow strip of fatty membrane
+      diffuseColor.rgb*=vec3(1.04,0.9,0.9)*(0.9+0.12*c);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(0.5,0.05,0.07),vec3(0.32,0.06,0.18),0.5+0.5*sin(u*61.0)),vs*0.62);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.88,0.74,0.48),fat*0.4);
+      diffuseColor.rgb*=0.94+0.06*sin(u*90.0+v*18.85)*sin(u*37.0-v*12.566);
+      tH=0.0006*sin(u*160.0+v*18.85)*sin(u*71.0-v*12.566)*fdp(u*160.0)+0.00016*sin(u*620.0+v*50.265)*sin(u*410.0-v*31.416)*fdp(u*620.0)+0.00012*vs+0.0005*fat*sin(u*300.0)*sin(v*62.832)*fdp(u*300.0);}
+    else if(k>1.5&&k<2.5){diffuseColor.rgb*=0.88+0.12*sin(u*240.0+v*6.2832);tH=0.00006*sin(u*240.0+v*6.2832)*fdp(u*240.0);}   // an artery: a faint sheen of its wall
+    else if(k>2.5&&k<3.5){diffuseColor.rgb*=0.84+0.16*sin(u*130.0+v*6.2832);tH=0.00006*sin(u*130.0+v*6.2832)*fdp(u*130.0);}   // a vein: dark and blotchy
+    else if(k>3.5&&k<4.5){float a=v*37.699+sin(u*90.0)*0.8;diffuseColor.rgb*=0.86+0.14*sin(a)*fdp(a);tH=0.0001*sin(a)*fdp(a);}   // a nerve: the bundles inside it
+    else if(k>4.5&&k<5.5){float a=v*69.115+u*5.0+sin(u*31.0)*1.5,f=smoothstep(-0.6,0.8,sin(a));diffuseColor.rgb*=0.7+0.3*mix(0.5,f,fdp(a));tH=0.00012*f*fdp(a);}   // muscle: its fibres, running along it
+    else if(k>5.5&&k<6.5){float a=u*400.0+sin(v*25.133)*2.0;diffuseColor.rgb*=0.9+0.1*sin(a)*fdp(a);tH=0.00008*sin(a)*fdp(a);}   // a tendon: pearly, its fibres crimped
+    else if(k>6.5&&k<7.5)diffuseColor.rgb*=0.9+0.1*sin(u*60.0+v*12.566);
+    else if(k>7.5&&k<8.5){float a=u*698.0,r=smoothstep(-0.2,0.6,sin(a));diffuseColor.rgb*=0.8+0.2*mix(0.5,r,fdp(a));tH=0.0004*r*fdp(a);}   // the windpipe: rings of cartilage
+    else if(k>10.5){float a=u*130.9,dsc=1.0-smoothstep(0.0,0.35,abs(sin(a)));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.45,0.08,0.08),dsc*0.75*fdp(a));tH=0.0006*(1.0-dsc)*fdp(a);}   // the spine: bone, dark red discs between the vertebrae
+    else if(k>8.5&&k<9.5){float fs=sin(u*211.0+v*25.133)*sin(u*97.0-v*31.416);diffuseColor.rgb*=0.88+0.12*sin(u*140.0+v*18.85);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.86,0.72,0.42),smoothstep(0.72,0.95,fs)*0.55*fdp(u*211.0));   // torn flesh: lumpy, with yellow flecks of fat
+      tH=0.0008*sin(u*140.0+v*18.85)*sin(u*61.0-v*25.133)*fdp(u*140.0)+0.0003*sin(u*400.0+v*31.416)*fdp(u*400.0);}
+    if(vUVK.w>0.001&&(k<9.5||k>10.5)){float n=0.5*sin(u*37.0+v*12.566+sin(u*11.0)*2.0)+0.3*sin(u*91.0-v*18.85)+0.2*sin(u*17.0+v*6.2832),bl=vUVK.w*smoothstep(-0.15,0.5,n);   // blood: smeared over it in streaks and patches, all the way round
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.28,0.01,0.02),bl*0.85);tH+=0.00015*bl;}}
+`;
+  const mat=new THREE.MeshPhongMaterial({vertexColors:true,specular:0x8a7474,shininess:130});   // wet: a small, sharp, bright highlight
+  mat.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aUVK;varying vec4 vUVK;').replace('#include <begin_vertex>','#include <begin_vertex>\nvUVK=aUVK;');
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vUVK;\nfloat fdp(float a){return 1.0-smoothstep(0.6,1.4,fwidth(a));}\nvec3 tubeBump(vec3 p,vec3 n,float h){vec3 dpx=dFdx(p),dpy=dFdy(p),r1=cross(dpy,n),r2=cross(n,dpx);float det=dot(dpx,r1);vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(det)*n-g);}').replace('#include <color_fragment>','#include <color_fragment>\n'+DETAIL)
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=tubeBump(-vViewPosition*1000.0,normal,tH*1000.0);')   // its little bumps and ridges catch the light: the highlight breaks up into wet glints
+      .replace('#include <opaque_fragment>','{float k=vUVK.z,fr=pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),5.0);outgoingLight+=vec3(0.92,0.86,0.86)*fr*(k>8.5&&k<9.5?0.12:0.24)*smoothstep(0.0,0.35,max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b)));}\n#include <opaque_fragment>')   // a wet sheen at its edges, where light glances off
+      .replace('#include <specularmap_fragment>','#include <specularmap_fragment>\n{float k=vUVK.z;specularStrength*=k>9.5?2.0:k>5.5&&k<6.5?1.7:k>6.5&&k<7.5?1.3:k>8.5?0.55:k>4.5&&k<5.5?0.75:k>0.5&&k<1.5?0.8:1.0;}')};   // tendons and fascia glisten; raw flesh less
+  mat.customProgramCacheKey=()=>'tube';WET.mat(mat,0.2);
+  const mesh=new THREE.Mesh(geo,mat);mesh.frustumCulled=false;mesh.visible=false;scene.add(mesh);
+  const SX=new Float32Array(MS*3),SR=new Float32Array(MS),SU=new Float32Array(MS),SC=new Float32Array(MS*3),SQ=new Float32Array(MS),GP=new Float32Array(64),PALE=new THREE.Color(0xf3e2dc),BLOOD=new THREE.Color(0x4e0307),RAW=new THREE.Color(0x5a0508),_c=new THREE.Color();
+  let nv=0,ni=0,was=false,hk=0,hk0=-1;const RING=[],ring=rs=>RING[rs]||(RING[rs]=Float32Array.from({length:(rs+1)*2},(_,i)=>i&1?Math.sin((i>>1)/rs*6.2832):Math.cos((i>>1)/rs*6.2832)));
+  const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+  function begin(){nv=0;ni=0;hk=0}
+  function rope(R,L,cam){const P=R.pts,k=KIND[R.look]??0,gut=k===1,d=cam.distanceTo(P[0]);if(d>30||L<2||L>64)return;
+    const sub=gut?(d<4?4:d<10?3:2):(d<3?3:2),rs=gut?(d<4?12:d<10?9:6):(R.r>0.0035?(d<3?7:5):(d<3?5:4)),N=(L-1)*sub+1;   // finer close up
+    if(N>MS||nv+(N+2)*(rs+1)+2>MAXV||ni+(N+1)*rs*6>MAXI)return;   // no room left this frame
+    // a smooth curve through its points (a B-spline, pinned at both ends), so a sharp kink between two of them never shows as a crease; and how far along it each sample is
+    for(let i=0;i<L-1;i++){const p1=P[i],p2=P[i+1],a0=i>0?P[i-1]:null,d0=i+2<L?P[i+2]:null,
+        ax=a0?a0.x:2*p1.x-p2.x,ay=a0?a0.y:2*p1.y-p2.y,az=a0?a0.z:2*p1.z-p2.z,dx=d0?d0.x:2*p2.x-p1.x,dy=d0?d0.y:2*p2.y-p1.y,dz=d0?d0.z:2*p2.z-p1.z;
+      for(let s=0;s<sub;s++){const t=s/sub,t2=t*t,t3=t2*t,it=1-t,w0=it*it*it/6,w1=(3*t3-6*t2+4)/6,w2=(-3*t3+3*t2+3*t+1)/6,w3=t3/6,j=(i*sub+s)*3;
+        SX[j]=w0*ax+w1*p1.x+w2*p2.x+w3*dx;SX[j+1]=w0*ay+w1*p1.y+w2*p2.y+w3*dy;SX[j+2]=w0*az+w1*p1.z+w2*p2.z+w3*dz}}
+    {const j=(N-1)*3,p=P[L-1];SX[j]=p.x;SX[j+1]=p.y;SX[j+2]=p.z}
+    SU[0]=0;for(let i=1;i<N;i++){const j=i*3;SU[i]=SU[i-1]+Math.hypot(SX[j]-SX[j-3],SX[j+1]-SX[j-2],SX[j+2]-SX[j-1])}
+    // how much each stretch of it is pulled thin (it keeps its volume), smoothed out along it
+    for(let i=0;i<L-1;i++){const ln=P[i].distanceTo(P[i+1])||1e-6,q=Math.sqrt(R.seg/ln);GP[i]=R.soft?Math.min(1.45,Math.max(R.kind||R.segMax!==R.seg||R.el?0.42:0.62,q)):(R.kind||R.el)?Math.min(1.15,Math.max(0.3,q)):1}
+    const thr=R.grp?6:R.snap*(R.seg<R.segMax*0.98?1.6:1),neck=R.b&&L===R.n?Math.max(R.el&&R.strain>1?sm(1+(thr-1)*0.3,thr,R.strain):0,R.grp?sm(Math.max(0,R.at-0.45),R.at,R.grp.p+R.grp.x):0):0,nc=((R.wk??-9)+0.5)*sub,nw=Math.max(1.2,sub*0.9),tm=R.t,ph=R.ph,base=R._c||(R._c=new THREE.Color(R.col));
+    const rootA=!!R.a,rootB=!!R.b&&L===R.n,end=Math.max(1,N-1);
+    for(let i=0;i<N;i++){const f=i/sub,i0=Math.min(L-2,Math.floor(f)),fr=f-i0,ga=i0>0?(GP[i0-1]+GP[i0])/2:GP[i0],gb=i0+1<L-1?(GP[i0]+GP[i0+1])/2:GP[i0],g=ga+(gb-ga)*fr,u=SU[i],x=i/end;
+      let r=R.r*g;
+      if(gut)r*=1+0.1*Math.sin(u*48+ph-tm*1.5)+0.05*Math.sin(u*110+ph*2+tm*0.7);   // soft swellings that creep slowly along it
+      else if(k===11)r*=0.82+0.3*Math.pow(Math.abs(Math.sin(u*130.9)),0.6);   // vertebrae: a knob every 2.4 cm
+      else r*=1+(k===5||k===9?0.08:0.03)*Math.sin(u*170+ph*3)*Math.sin(u*61+ph);
+      if(neck>0)r*=1-0.82*neck*Math.exp(-(((i-nc)/nw)**2));   // necking to a thread where it will give
+      if(rootA)r*=1+0.3*(1-sm(0,0.16,x));else if(!gut&&k!==11)r*=0.55+0.45*sm(0,0.12,x);   // rooted in the flesh it flares out; torn loose, it frays thin
+      if(rootB)r*=1+0.3*(1-sm(0,0.16,1-x));else if(!gut&&k!==11)r*=0.55+0.45*sm(0,0.12,1-x);
+      SR[i]=Math.max(R.r*0.08,r);const y=SX[i*3+1],q=gut?1-sm(R.r*1.05,R.r*1.7,y):0;SQ[i]=q;if(q>0)SX[i*3+1]=Math.max(y,SR[i]*(1-0.28*q));   // lying on the floor: squashed flat under its own weight
+      _c.copy(base).multiplyScalar(0.88+0.12*Math.sin(u*37+ph)*Math.sin(u*13+ph*2));   // its colour: never quite even
+      const st=1/(g*g);if(R.kind&&st>1.02)_c.lerp(PALE,Math.min(0.5,(st-1)*0.9));   // pulled thin, it goes pale
+      if(neck>0)_c.lerp(PALE,0.5*neck*Math.exp(-(((i-nc)/nw)**2)));
+      SC[i*3]=_c.r;SC[i*3+1]=_c.g;SC[i*3+2]=_c.b}
+    // a frame carried along the curve without twisting, and a ring of skin round each sample
+    let nx,ny,nz,tx=SX[3]-SX[0],ty=SX[4]-SX[1],tz=SX[5]-SX[2];{const l=Math.hypot(tx,ty,tz)||1;tx/=l;ty/=l;tz/=l;const rx=Math.abs(ty)<0.9?0:1,ry=Math.abs(ty)<0.9?1:0,dt=tx*rx+ty*ry;nx=rx-tx*dt;ny=ry-ty*dt;nz=-tz*dt;const nl=Math.hypot(nx,ny,nz)||1;nx/=nl;ny/=nl;nz/=nl}
+    const v0=nv,rr=rs+1,CS=ring(rs),bw=Math.min(1,(R.blood||0)*1.15);hk=(Math.imul(hk,31)+N*97+rs*7+(gut?1:0))|0;
+    for(let i=0;i<N;i++){const a=Math.max(0,i-1)*3,b=Math.min(N-1,i+1)*3;tx=SX[b]-SX[a];ty=SX[b+1]-SX[a+1];tz=SX[b+2]-SX[a+2];let l=Math.hypot(tx,ty,tz)||1;tx/=l;ty/=l;tz/=l;
+      const dt=nx*tx+ny*ty+nz*tz;nx-=tx*dt;ny-=ty*dt;nz-=tz*dt;l=Math.hypot(nx,ny,nz);if(l<1e-5){const rx=Math.abs(ty)<0.9?0:1,ry=Math.abs(ty)<0.9?1:0,d2=tx*rx+ty*ry;nx=rx-tx*d2;ny=ry-ty*d2;nz=-tz*d2;l=Math.hypot(nx,ny,nz)||1}nx/=l;ny/=l;nz/=l;
+      const bx=ty*nz-tz*ny,by=tz*nx-tx*nz,bz=tx*ny-ty*nx,cx=SX[i*3],cy=SX[i*3+1],cz=SX[i*3+2],r=SR[i],sq=SQ[i],sy=1-0.28*sq,sh=1+0.15*sq,u=SU[i];
+      for(let j=0;j<=rs;j++){const co=CS[j*2],si=CS[j*2+1],dx=co*nx+si*bx,dy=co*ny+si*by,dz=co*nz+si*bz,o=nv*3;
+        pos[o]=cx+dx*r*sh;pos[o+1]=cy+dy*r*sy;pos[o+2]=cz+dz*r*sh;let mx=dx/sh,my=dy/sy,mz=dz/sh;const ml=Math.hypot(mx,my,mz)||1;nor[o]=mx/ml;nor[o+1]=my/ml;nor[o+2]=mz/ml;
+        col[o]=SC[i*3];col[o+1]=SC[i*3+1];col[o+2]=SC[i*3+2];const o4=nv*4;uvk[o4]=u;uvk[o4+1]=j/rs;uvk[o4+2]=k;uvk[o4+3]=bw;nv++}}
+    for(let i=0;i<N-1;i++)for(let j=0;j<rs;j++){const a=v0+i*rr+j,b=a+rr;idx[ni++]=a;idx[ni++]=a+1;idx[ni++]=b;idx[ni++]=a+1;idx[ni++]=b+1;idx[ni++]=b}
+    if(gut)for(const e of [0,N-1]){const c=nv,o=c*3,ring=v0+e*rr,j0=(e?Math.max(0,e-1):1)*3,j1=e*3;let ex=SX[j1]-SX[j0],ey=SX[j1+1]-SX[j0+1],ez=SX[j1+2]-SX[j0+2];const el=Math.hypot(ex,ey,ez)||1;ex/=el;ey/=el;ez/=el;   // its ends closed off: raw and dark where it was torn open
+      pos[o]=SX[j1];pos[o+1]=SX[j1+1];pos[o+2]=SX[j1+2];nor[o]=ex;nor[o+1]=ey;nor[o+2]=ez;_c.copy(RAW);col[o]=_c.r;col[o+1]=_c.g;col[o+2]=_c.b;uvk[c*4]=SU[e];uvk[c*4+1]=0;uvk[c*4+2]=9;uvk[c*4+3]=0;nv++;
+      for(let j=0;j<rs;j++){if(e){idx[ni++]=c;idx[ni++]=ring+j;idx[ni++]=ring+j+1}else{idx[ni++]=c;idx[ni++]=ring+j+1;idx[ni++]=ring+j}}}}
+  const WEBS=[],_wa=new THREE.Vector3(),_wb=new THREE.Vector3(),_wd=new THREE.Vector3(),WS=10;
+  function web(a,b,r,ttl,max,col,l0){if(WEBS.length>160)return;const j=()=>(Math.random()-0.5)*2;WEBS.push({a,b,r,t:0,ttl,max,col:new THREE.Color(col),l0:l0||a.distanceTo(b)+0.003,oa:new THREE.Vector3(j(),j(),j()).multiplyScalar(r*5),ob:new THREE.Vector3(j(),j(),j()).multiplyScalar(r*5),sw:new THREE.Vector3(j()*0.4,-1,j()*0.4).normalize(),ph:Math.random()*6.28})}
+  function webs(dt){for(let w=WEBS.length-1;w>=0;w--){const W=WEBS[w];W.t+=dt;_wa.copy(W.a).add(W.oa);_wb.copy(W.b).add(W.ob);const d=_wa.distanceTo(_wb),x=d/W.max;
+      if(x>1||W.t>W.ttl){if(x>1)spray(_wa.lerp(_wb,0.5),_wd.set(0,-1,0),1,0.3,0.4,0.3);WEBS.splice(w,1);continue}   // drawn out too far, it snaps and a drop falls
+      if(nv+WS*5>MAXV||ni+WS*24>MAXI)continue;const sag=0.3*Math.max(0,W.l0*1.25-d)+0.004+W.t*0.012,v0=nv,CS=ring(4);
+      for(let i=0;i<WS;i++){const s=i/(WS-1),h=4*s*(1-s)*sag;_wd.copy(_wa).lerp(_wb,s).addScaledVector(W.sw,h);const sx=_wd.x,sy=_wd.y,sz=_wd.z;
+        const tx=_wb.x-_wa.x+W.sw.x*sag*4*(1-2*s),ty=_wb.y-_wa.y+W.sw.y*sag*4*(1-2*s),tz=_wb.z-_wa.z+W.sw.z*sag*4*(1-2*s),tl=Math.hypot(tx,ty,tz)||1;
+        let nx=-tz/tl,ny=0,nz=tx/tl;const nl=Math.hypot(nx,nz);if(nl<1e-3){nx=1;nz=0}else{nx/=nl;nz/=nl}const bx=(ty*nz-tz*ny)/tl,by=(tz*nx-tx*nz)/tl,bz=(tx*ny-ty*nx)/tl;
+        const r=Math.max(0.00022,W.r*Math.min(1,(W.ttl-W.t)/0.6)*Math.sqrt(W.l0/Math.max(W.l0,d))*(1-0.75*x*x*Math.exp(-(((s-0.5)/0.2)**2)))*(1+0.9*(Math.exp(-s*14)+Math.exp(-(1-s)*14))));   // thick blobs where it clings, thinnest in the middle
+        for(let j=0;j<=4;j++){const co=CS[j*2],si=CS[j*2+1],dx=co*nx+si*bx,dy=co*ny+si*by,dz=co*nz+si*bz,o=nv*3;pos[o]=sx+dx*r;pos[o+1]=sy+dy*r;pos[o+2]=sz+dz*r;nor[o]=dx;nor[o+1]=dy;nor[o+2]=dz;
+          col[o]=W.col.r;col[o+1]=W.col.g;col[o+2]=W.col.b;uvk[nv*4]=s*d;uvk[nv*4+1]=j/4;uvk[nv*4+2]=10;uvk[nv*4+3]=0;nv++}}
+      for(let i=0;i<WS-1;i++)for(let j=0;j<4;j++){const a=v0+i*5+j,b=a+5;idx[ni++]=a;idx[ni++]=a+1;idx[ni++]=b;idx[ni++]=a+1;idx[ni++]=b+1;idx[ni++]=b}
+      hk=(Math.imul(hk,31)+WS*13+5)|0}}
+  function end(){geo.setDrawRange(0,ni);for(const n of ['position','normal','color','aUVK']){const a=geo.attributes[n];a.clearUpdateRanges?.();a.addUpdateRange?.(0,nv*a.itemSize);a.needsUpdate=true}
+    if(hk!==hk0){geo.index.clearUpdateRanges?.();geo.index.addUpdateRange?.(0,ni);geo.index.needsUpdate=true;hk0=hk}mesh.visible=ni>0;was=ni>0}
+  return {begin,rope,webs,web,end,on:()=>was||WEBS.length>0,mesh,WEBS}})();
+const _tubeCam=V();
+const ROPES=[];
 function rope(a,b,n,seg,r,col,o={}){const p0=a.obj.localToWorld(a.lp.clone()),p1=b?b.obj.localToWorld(b.lp.clone()):p0.clone().add(V(0,-0.01,0)),pts=[],prv=[],el=!!o.el,jit=el?0.0012:0.015;
   for(let k=0;k<n;k++){const p=p0.clone().lerp(p1,k/(n-1)).add(V((Math.random()-0.5)*jit,(Math.random()-0.5)*jit,(Math.random()-0.5)*jit));pts.push(p);prv.push(p.clone())}
   const d0=p0.distanceTo(p1)/(n-1),R={a,b,pts,prv,n,seg:el?Math.max(0.0015,d0):seg,r,col,live:o.unspool?2:n,unspool:o.unspool||0,snap:o.snap||1.2,t:0,ttl:o.ttl||60,soft:!!o.soft,blood:o.blood||0,ph:Math.random()*6,
-    el,segMax:el?Math.max(seg,d0):seg,pay:o.pay||5,kind:o.kind||null,strain:1,drip:0};if(o.grp){R.grp=o.grp;R.at=atFor(o.grp,o.stg||3)}ROPES.push(R);return R}   // el: it starts as short as the gap and is pulled out (paid out) as the gap opens, up to its full length
+    el,segMax:el?Math.max(seg,d0):seg,pay:o.pay||5,kind:o.kind||null,strain:1,drip:0,look:o.look||o.kind||(o.soft?'gut':'strand'),bend:o.soft&&!o.kind?Float32Array.from({length:n},()=>1.88+Math.random()*0.1):null,wk:n>=4?1+Math.floor(Math.random()*(n-3)):Math.max(0,Math.floor(n/2)-1)};if(o.grp){R.grp=o.grp;R.at=atFor(o.grp,o.stg||3)}ROPES.push(R);return R}   // el: it starts as short as the gap and is pulled out (paid out) as the gap opens, up to its full length
 const _tr=V();
-function tearRope(R,A,B){const n=R.n,m=n>=4?1+Math.floor(Math.random()*(n-3)):Math.max(0,Math.floor(n/2)-1),kick=Math.min(0.014,0.003+(R.strain-1)*0.025),bp=R.pts[m].clone().lerp(R.pts[Math.min(n-1,m+1)],0.5);   // it gives way at one point; both torn ends spring back toward what holds them
+function tearRope(R,A,B){const n=R.n,m=R.wk>=0&&R.wk<n-1?R.wk:n>=4?1+Math.floor(Math.random()*(n-3)):Math.max(0,Math.floor(n/2)-1),kick=Math.min(0.014,0.003+(R.strain-1)*0.025),bp=R.pts[m].clone().lerp(R.pts[Math.min(n-1,m+1)],0.5);   // it gives way at one point; both torn ends spring back toward what holds them
   const back=(pts,prv,anc)=>{for(let k=0;k<pts.length;k++){const p=pts[k];_tr.copy(anc).sub(p);const l=_tr.length();if(l>1e-4)prv[k].copy(p).addScaledVector(_tr,-kick*(k+1)/pts.length/l)}};
   const P2=R.pts.slice(m+1).reverse(),Q2=R.prv.slice(m+1).reverse(),b0=R.b;R.pts=R.pts.slice(0,m+1);R.prv=R.prv.slice(0,m+1);R.n=R.live=R.pts.length;R.b=null;R.el=false;R.strain=1;R.seg*=0.85;back(R.pts,R.prv,A);
-  let R2=null;if(P2.length>=2){R2=Object.assign({},R,{a:b0,b:null,pts:P2,prv:Q2,n:P2.length,live:P2.length,ph:R.ph+1.7});back(R2.pts,R2.prv,B);ROPES.push(R2)}
+  let R2=null;if(P2.length>=2){R2=Object.assign({},R,{a:b0,b:null,pts:P2,prv:Q2,n:P2.length,live:P2.length,ph:R.ph+1.7});back(R2.pts,R2.prv,B);ROPES.push(R2);
+    const ea=R.pts[R.pts.length-1],eb=R2.pts[R2.pts.length-1],nw=R.soft?2+Math.floor(Math.random()*2):R.kind==='muscle'||R.kind==='flesh'||R.kind==='fascia'?1+Math.floor(Math.random()*2):Math.random()<0.5?1:0;
+    for(let j=0;j<nw;j++)TUBE.web(ea,eb,Math.min(0.0016,R.r*(0.1+Math.random()*0.12)),0.6+Math.random()*1.1,0.07+Math.random()*0.14+R.r*5,Math.random()<0.5?0x8a1a20:0xc98f8a)}   // slimy threads still join the torn ends; they draw out and snap
   const k=R.kind,dir=_tr.copy(B).sub(A).normalize().clone();
   if(k==='artery'){for(const [o,dw,f] of [[R.a,dir,1],[b0,dir.clone().negate(),0.6]]){if(!o||!o.obj.parent)continue;const ld=dw.clone().transformDirection(o.obj.matrixWorld.clone().invert());for(let j=0;j<3;j++)MON.queue.push({t:j*0.42+0.01,fn:()=>{if(o.obj.parent)bleed(o.obj,o.lp,ld,0.16,240*f)}})}R.drip=3;spray(bp,dir,8,1.2,0.5,0.5)}   // an artery spurts in beats from both torn ends
   else if(k==='vein'){spray(bp,V(0,-1,0),10,0.6,0.6,0.6);R.drip=6;if(R.a&&R.a.obj.parent)bleed(R.a.obj,R.a.lp,V(0,-1,0),1.4,35)}   // a vein: dark blood that wells up and drips
@@ -2462,10 +2583,15 @@ function tissue(oa,la,ob,lb,kind,o={}){const T=TISSUE[kind],n=T.n,len=tR(T.len)*
 function tissueW(oa,wa,ob,wb,kind,o={}){oa.updateWorldMatrix(true,false);ob.updateWorldMatrix(true,false);return tissue(oa,oa.worldToLocal(wa.clone()),ob,ob.worldToLocal(wb.clone()),kind,o)}
 function bundle(oa,la,ob,lb,count,spread,o={}){for(let j=0;j<count;j++){const off=V((Math.random()-0.5)*spread,(Math.random()-0.5)*spread*0.5,(Math.random()-0.5)*spread),jt=V((Math.random()-0.5)*0.003,(Math.random()-0.5)*0.003,(Math.random()-0.5)*0.003);tissue(oa,la.clone().add(off),ob,lb.clone().add(off).add(jt),'muscle',o)}}   // a muscle: fibres side by side, tearing one at a time
 function bundleW(oa,wa,ob,wb,count,spread,o={}){for(let j=0;j<count;j++){const off=V((Math.random()-0.5)*spread,(Math.random()-0.5)*spread,(Math.random()-0.5)*spread);tissueW(oa,wa.clone().add(off),ob,wb.clone().add(off),'muscle',o)}}
-const gut=(a,b,n,col,o={})=>rope(a,b,n,0.022,0.0118+Math.random()*0.0022,col,Object.assign({soft:true,blood:0.55+Math.random()*0.25,ttl:120},o));   // a length of intestine: squishy, floppy, bloody
+const GUTS=[],MEMB=[0xd9b2a6,0xc98f8a,0xe0c4b8];   // the guts spilled in the last moment, and the colours of the thin membrane that still ties them together
+const gut=(a,b,n,col,o={})=>{const R=rope(a,b,n,0.022,0.0118+Math.random()*0.0022,col,Object.assign({soft:true,blood:0.55+Math.random()*0.25,ttl:120},o)),now=performance.now(),pick=Q=>Q.pts[Math.floor(Math.random()*Q.n)],th=()=>0.0007+Math.random()*0.0007,m=()=>MEMB[Math.floor(Math.random()*3)];
+  for(let i=GUTS.length-1;i>=0;i--)if(now-GUTS[i].t>300)GUTS.splice(i,1);
+  for(const G of GUTS)for(let j=0;j<2;j++)TUBE.web(pick(R),pick(G.R),th(),5+Math.random()*5,0.12+Math.random()*0.14,m(),0.025+Math.random()*0.04);   // threads of membrane between it and the loops that came out with it: they draw out as the guts slide apart, and snap
+  for(let j=0;j<Math.floor(R.n/5);j++){const i=Math.floor(Math.random()*(R.n-4));TUBE.web(R.pts[i],R.pts[i+3+Math.floor(Math.random()*2)],th(),5+Math.random()*5,0.14+Math.random()*0.12,m(),0.03+Math.random()*0.03)}   // and between its own coils
+  GUTS.push({R,t:now});return R};   // a length of intestine: squishy, floppy, bloody
 function strand(oa,la,ob,lb,col){const pa=oa.localToWorld(la.clone()),pb=ob.localToWorld(lb.clone()),d=Math.max(0.02,pa.distanceTo(pb));rope({obj:oa,lp:la},{obj:ob,lp:lb},4,Math.max(0.012,d/3+0.01),0.0035+Math.random()*0.002,col,{snap:1.6+Math.random()*1.2,ttl:25})}   // a tendon or a strip of muscle
 function stepRopes(dt){for(const g of TGROUPS){g.age+=dt;if(g.prog){const v=g.prog();if(v>g.tgt)g.tgt=v}if(g.p<g.tgt)g.p=Math.min(g.tgt,g.p+dt*2.6);if(g.p>=1)g.x+=dt;if(g.age>90)TGROUPS.delete(g)}   // each kill's tearing moves on, never faster than one stage at a time
-if(!ROPES.length&&!ropeUsed)return;let idx=0;const g=9.8*dt*dt,_d=V(),_m=V();
+if(!ROPES.length&&!TUBE.on())return;TUBE.begin();const g=9.8*dt*dt,_d=V(),camP=camera.getWorldPosition(_tubeCam);
   for(let ri=ROPES.length-1;ri>=0;ri--){const R=ROPES[ri];R.t+=dt;if(R.t>R.ttl){ROPES.splice(ri,1);continue}
     if(R.unspool&&R.live<R.n)R.live=Math.min(R.n,R.live+R.unspool*dt);let L=Math.max(2,Math.floor(R.live));
     const A=R.a&&R.a.obj.parent?R.a.obj.localToWorld(R.a.lp.clone()):null,B=R.b&&R.b.obj.parent?R.b.obj.localToWorld(R.b.lp.clone()):null,pinB=B&&L===R.n;
@@ -2473,22 +2599,33 @@ if(!ROPES.length&&!ropeUsed)return;let idx=0;const g=9.8*dt*dt,_d=V(),_m=V();
     const dm=R.soft?0.975:0.985;for(let k=0;k<L;k++){const p=R.pts[k],q=R.prv[k],vx=(p.x-q.x)*dm,vy=(p.y-q.y)*dm,vz=(p.z-q.z)*dm;q.copy(p);p.x+=vx;p.y+=vy-g;p.z+=vz}   // falling and swinging
     const its=R.soft?5:8,stf=R.soft?0.55:1;for(let it=0;it<its;it++){if(A)R.pts[0].copy(A);if(pinB)R.pts[L-1].copy(B);   // guts give a little: they stretch and sag
       for(let k=0;k<L-1;k++){const p=R.pts[k],q=R.pts[k+1];_d.copy(q).sub(p);const len=_d.length()||1e-6,f=(len-R.seg)/len*stf;const wp=(k===0&&A)?0:1,wq=(k+1===L-1&&pinB)?0:1,ws=wp+wq;if(!ws)continue;p.addScaledVector(_d,f*wp/ws);q.addScaledVector(_d,-f*wq/ws)}
+      if(R.bend&&!R.b)for(let k=0;k+2<L;k++){const p=R.pts[k],q=R.pts[k+2];_d.copy(q).sub(p);const len=_d.length()||1e-6,rest=R.seg*(R.bend[k]||1.93);if(len<=rest)continue;const f=(len-rest)/len*0.08,wp=(k===0&&A)?0:1,wq=(k+2===L-1&&pinB)?0:1,ws=wp+wq;if(!ws)continue;p.addScaledVector(_d,f*wp/ws);q.addScaledVector(_d,-f*wq/ws)}   // guts never lie dead straight: each bend springs back toward a gentle curl of its own, so a spilled length folds and loops
       for(let k=0;k<L;k++){const p=R.pts[k];if(p.y<R.r){p.y=R.r;const q=R.prv[k];q.x=p.x+(q.x-p.x)*0.5;q.z=p.z+(q.z-p.z)*0.5;q.y=p.y}}}
     if(R.r>0.006)for(let k=0;k<L;k++){const p=R.pts[k];if(p.y>1.4)continue;_rpC.copy(p);_rpN.set(0,0,0);if(pushOut(_rpC,R.r*1.25,_rpN,0)){p.copy(_rpC);const q=R.prv[k];q.x=p.x+(q.x-p.x)*0.6;q.z=p.z+(q.z-p.z)*0.6;if(_rpN.y>0.5)q.y=p.y}}   // it lies on whatever is under it (a raised floor, a bench), never through it   // it lies on the floor and drags
     for(let k=L;k<R.n;k++)if(A){R.pts[k].copy(A);R.prv[k].copy(A)}                                       // the rest is still coiled inside
     if(A&&B&&R.b&&(R.grp?R.grp.p+R.grp.x>=R.at||R.strain>6:R.el?R.strain>R.snap*(R.seg<R.segMax*0.98?1.6:1):A.distanceTo(B)>R.seg*(R.n-1)*R.snap)){if(R.el){tearRope(R,A,B);L=Math.min(L,R.n)}else{spray(B,_d.copy(A).sub(B).normalize(),R.r>0.008?24:6,1.6,0.6,0.6);if(R.r>0.008)goreSnd('squelch');R.b=null}}   // stretched too far: it tears
-    for(let k=0;k<L-1&&idx<RPN;k++){const p=R.pts[k],q=R.pts[k+1];_m.copy(p).add(q).multiplyScalar(0.5);_d.copy(q).sub(p);const len=_d.length();if(len<1e-6)continue;
-      _q4.setFromUnitVectors(up,_d.divideScalar(len));let rr=R.r*(1+0.12*Math.sin(k*2.1));if(R.soft)rr*=Math.min(1.45,Math.max(R.kind||R.segMax!==R.seg||R.el?0.42:0.62,Math.sqrt(R.seg/len)))*(1+0.09*Math.sin(k*1.9+R.t*5+R.ph));else if(R.kind)rr*=Math.min(1.15,Math.max(0.3,Math.sqrt(R.seg/len)));   // stretched, it necks down thin   // squishy: thinner where it's stretched, fatter where it's squashed, and it wobbles
-      _m4.compose(_m,_q4,_s4.set(rr,len*0.5+rr*0.9,rr*(R.soft?0.88:1)));ropeMesh.setMatrixAt(idx,_m4);_c4.setHex(R.col).multiplyScalar(0.82+0.22*Math.sin(k*1.7+ri));if(R.kind&&len>R.seg*1.02)_c4.lerp(_cb.setHex(0xf3e2dc),Math.min(0.5,(len/R.seg-1)*0.9));if(R.blood)_c4.lerp(_cb.setHex(0x4e0307),R.blood*(0.45+0.55*Math.max(0,Math.sin(k*1.3+R.ph*2.7)*Math.sin(k*0.41+R.ph))));ropeMesh.setColorAt(idx,_c4);idx++}
+    TUBE.rope(R,L,camP);   // drawn: a smooth wet tube along it
     if(R.drip>0){R.drip-=dt;if(Math.random()<dt*7)spray(R.pts[R.n-1],V(0,-1,0),1,0.25,0.2,0.4)}   // a torn vessel drips from its loose end
     if(R.t<(R.soft?14:5)&&R.r>0.008&&Math.random()<dt*(R.soft?3:5))spray(R.pts[Math.floor(Math.random()*L)],V(0,-1,0),2,0.4,0.3,0.5)}               // dripping
-  for(let k=idx;k<ropeUsed;k++)ropeMesh.setMatrixAt(k,Z0);ropeUsed=idx;ropeMesh.count=idx;ropeMesh.visible=idx>0;ropeMesh.instanceMatrix.needsUpdate=true;if(ropeMesh.instanceColor)ropeMesh.instanceColor.needsUpdate=true}
+  TUBE.webs(dt);TUBE.end()}
 // ---- a torn-off arm shows its bone: the ball of the upper arm bone sticking out of the meat
-const STUMP_BONE=new THREE.MeshPhongMaterial({color:0xe9dfc8,specular:0x332a20,shininess:30}),STUMP_MEAT=new THREE.MeshLambertMaterial({color:0x7a0b10});
-function armStump(A){const up=A.g.children.find(c=>c.isMesh);if(!up)return;const dir=V(0,-1,0).applyQuaternion(up.quaternion),p=up.position.clone();   // up runs from the shoulder outward: the torn end is at its start
-  const sk=BASE.form===3?PM.me.capR.shoulder/0.05:1,g=stumpMesh(0.05*sk,[],{tubes:false});g.position.copy(p);g.quaternion.setFromUnitVectors(V(0,1,0),dir);A.g.add(g);
-  const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.012*sk,0.015*sk,0.03*sk,10),STUMP_BONE);neck.position.y=0.015*sk;g.add(neck);const ball=new THREE.Mesh(new THREE.SphereGeometry(0.022*sk,16,10),CART);ball.position.set(0.003*sk,0.038*sk,0);g.add(ball);   // the round head of the arm bone, smooth and wet
-  for(let j=0;j<3;j++){const m=new THREE.Mesh(new THREE.SphereGeometry(0.014*sk,8,6),STUMP_MEAT);const a=j*2.1+Math.random();m.position.set(Math.cos(a)*0.03*sk,0.012*sk,Math.sin(a)*0.03*sk);m.scale.set(1,0.6+Math.random()*0.8,0.7);g.add(m)}   // torn lumps of shoulder muscle
+const FLESH_TEX=(()=>{const W=512,CS=42,GN=Math.ceil(W/CS),c=document.createElement('canvas');c.width=c.height=W;const g=c.getContext('2d'),id=g.createImageData(W,W),D=id.data,R=Math.random;   // raw meat, cut across: bundles of muscle (each its own red, fine fibres in it) held in pale sheets of fascia, marbled with fat, clotting blood in the hollows
+  const sx=[],sy=[],sid=[];for(let j=0;j<GN;j++)for(let i=0;i<GN;i++){sx.push((i+0.15+R()*0.7)*CS);sy.push((j+0.15+R()*0.7)*CS);sid.push(R())}
+  const NG=17,nz=Float32Array.from({length:NG*NG},R),nzA=(x,y,s)=>{const u=(x/W*s)%s,v=(y/W*s)%s,i0=Math.floor(u),j0=Math.floor(v),fu=u-i0,fv=v-j0,a=(i,j)=>nz[((j%s)+s)%s*NG+((i%s)+s)%s],sm=t=>t*t*(3-2*t);return (a(i0,j0)*(1-sm(fu))+a(i0+1,j0)*sm(fu))*(1-sm(fv))+(a(i0,j0+1)*(1-sm(fu))+a(i0+1,j0+1)*sm(fu))*sm(fv)};   // smooth tiling noise
+  const PAL=[[124,15,21],[108,11,17],[140,24,27],[98,12,18],[130,19,22],[116,13,24]];
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){const wx=(x+(nzA(x,y,8)-0.5)*34+W)%W,wy=(y+(nzA(x+333,y,8)-0.5)*34+W)%W,gi=Math.floor(wx/CS),gj=Math.floor(wy/CS);let d1=1e9,d2=1e9,bi=0,b2=0;   // the bundles' edges wander, they're never straight
+    for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=gi+di,jj=gj+dj,k=((jj+GN)%GN)*GN+((ii+GN)%GN),ox=sx[k]+(ii<0?-W:ii>=GN?W:0),oy=sy[k]+(jj<0?-W:jj>=GN?W:0),d=Math.hypot(wx-ox,wy-oy);if(d<d1){d2=d1;b2=bi;d1=d;bi=k}else if(d<d2){d2=d;b2=k}}
+    const e=d2-d1,fs=0.25+0.75*((sid[bi]*7.3+sid[b2]*3.1)%1),fas=(e<1.8?1-e/1.8:0)*fs,b=PAL[Math.floor(sid[bi]*PAL.length)],fib=0.86+0.16*Math.sin(y*2.4+x*0.35+sid[bi]*40+Math.sin(x*0.21+sid[bi]*9)*2.2)+0.1*R(),   // a bundle: its own red, its fibres running across it
+      fat=Math.max(0,(nzA(x*0.3,y,5)*0.6+nzA(x,y,14)*0.4-0.64)/0.08),fatE=Math.min(1,fat*(0.35+0.65*Math.max(fas*2,0.2))),clot=Math.max(0,(nzA(x+999,y,9)-0.72)/0.1),o=(y*W+x)*4;   // fat creeps along the sheets between bundles
+    const gr=0.92+0.16*R();let r=b[0]*fib*gr,gg=b[1]*fib*gr,bb=b[2]*fib*gr;r+=(206-r)*fas*0.7;gg+=(150-gg)*fas*0.7;bb+=(140-bb)*fas*0.7;const f=Math.min(1,fatE);r+=(226-r)*f;gg+=(196-gg)*f;bb+=(134-bb)*f;const cl=Math.min(1,clot)*0.7;r+=(40-r)*cl;gg+=(2-gg)*cl;bb+=(5-bb)*cl;
+    D[o]=r;D[o+1]=gg;D[o+2]=bb;D[o+3]=255}
+  g.putImageData(id,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t})();
+const STUMP_BONE=new THREE.MeshPhongMaterial({color:0xe9dfc8,specular:0x332a20,shininess:30}),STUMP_MEAT=WET.mat(new THREE.MeshPhongMaterial({color:0xb04a4e,map:FLESH_TEX,bumpMap:FLESH_TEX,bumpScale:2,specular:0x5a2a2a,shininess:90}),0.35);
+function armStump(A,ax=null){const up=A.g.children.find(c=>c.isMesh);if(!up)return;A.g.updateWorldMatrix(true,true);const a=A.g.worldToLocal(up.localToWorld(V(0,0,0))),b=A.g.worldToLocal(up.localToWorld(V(0,1,0))),fw=b.clone().sub(a).normalize(),R=ax?ax.R:0.065;   // up runs from the shoulder outward
+  const p=a.clone().addScaledVector(fw,SH_KEEP),dir=fw.clone().negate();clipPlane(A,A.g,fw,fw.dot(p),null,0.5,R,true);A.cutW=A.g.localToWorld(p.clone());   // it gave way just below its round top, which stayed on the body
+  const sk=R/0.065,g=stumpMesh(R*0.95,[],{tubes:false});g.position.copy(p);g.quaternion.setFromUnitVectors(V(0,1,0),dir);A.g.add(g);
+  const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.012*sk,0.015*sk,0.03*sk,10),STUMP_BONE);neck.position.y=0.015*sk;g.add(neck);const ball=new THREE.Mesh(new THREE.SphereGeometry(0.022*sk,16,10),CART);ball.position.set(0.003*sk,0.038*sk,0);g.add(ball);   // the round head of the arm bone, smooth and wet, popped out of its socket
+  for(let j=0;j<3;j++){const m=new THREE.Mesh(new THREE.SphereGeometry(0.014*sk,8,6),STUMP_MEAT);const t=j*2.1+Math.random();m.position.set(Math.cos(t)*0.03*sk,0.008*sk,Math.sin(t)*0.03*sk);m.scale.set(1,0.6+Math.random()*0.8,0.7);g.add(m)}   // torn lumps of shoulder muscle
   danglers(A.g,p.clone().addScaledVector(dir,0.01),5,false)}
 const EMIT=[];   // stumps and wounds that keep pumping blood: {obj, lp (point in obj's frame), ld (direction), t, dur, rate}
 // ---- gushing blood: each wound pours a solid stream along its arc, thick at the wound, thinning as it falls, splashing into a pool where it lands
@@ -2498,7 +2635,7 @@ function gush(p,dir,speed,life,r=0.012,obj=null){const j={p:p.clone(),d:dir.clon
 const _ja=V(),_jb=V(),_jv=V(),_jd=V();
 const nxt=new Int32Array(BLN),STM=8,STS=3,STV=36000,stPos=new Float32Array(STV*3),stNor=new Float32Array(STV*3),stIdx=new Uint32Array(STV*6),stGeo=new THREE.BufferGeometry();
 stGeo.setAttribute('position',new THREE.BufferAttribute(stPos,3).setUsage(THREE.DynamicDrawUsage));stGeo.setAttribute('normal',new THREE.BufferAttribute(stNor,3).setUsage(THREE.DynamicDrawUsage));stGeo.setIndex(new THREE.BufferAttribute(stIdx,1).setUsage(THREE.DynamicDrawUsage));
-const stMesh=new THREE.Mesh(stGeo,new THREE.MeshPhongMaterial({color:0x5c0208,specular:0x8a3a3a,shininess:150}));stMesh.frustumCulled=false;stMesh.visible=false;scene.add(stMesh);   // every stream of blood, as smooth wet tubes
+const stMesh=new THREE.Mesh(stGeo,WET.mat(new THREE.MeshPhongMaterial({color:0x5c0208,specular:0x8a3a3a,shininess:150}),0.55));stMesh.frustumCulled=false;stMesh.visible=false;scene.add(stMesh);   // every stream of blood, as smooth wet tubes
 const STC=[],STN=[];for(let k=0;k<STM;k++){STC.push(Math.cos(k/STM*6.28318));STN.push(Math.sin(k/STM*6.28318))}
 const chP=[],chR=[],chW=[];let stV=0,stI=0;
 function stRing(cx,cy,cz,tx,ty,tz,nx,ny,nz,bx,by,bz,r,cap){const base=stV,w=1-Math.abs(cap);   // one circle of a tube (cap: its normals bend toward the rounded ends)
@@ -2577,26 +2714,22 @@ function copyInto(src,group){src.updateWorldMatrix(true,true);group.updateWorldM
   return c}
 // ---- rough cuts: a torn edge, not a clean slice. Each cut is a plane pushed in and out by noise, so skin, muscle and bone tear raggedly; the fur next to a cut soaks dark with blood
 const CUT_COAT={gut:0.85,organ:0.6,vessel:0.3};
-const CUT_HOLE={skin:1,muscle:0.8,ribs:0.42,bone:0.4,spine:0,skull:0.55,brain:0.22,organ:0.12,gut:0,vessel:0.3,throat:0.3};
-const CUT_JAG={skin:0.006,muscle:0.017,spine:0.007,ribs:0.007,bone:0.007,skull:0.008,organ:0.013,gut:0.012,vessel:0.01,throat:0.01,brain:0.012},CUT_SOAK={skin:1,muscle:0.55,organ:0.3,gut:0.25};
+const CUT_HOLE={flesh:0,skin:1,muscle:0.8,ribs:0.42,bone:0.4,spine:0,skull:0.55,brain:0.22,organ:0.12,gut:0,vessel:0.3,throat:0.3};
+const CUT_JAG={flesh:0.012,skin:0.006,muscle:0.017,spine:0.007,ribs:0.007,bone:0.007,skull:0.008,organ:0.013,gut:0.012,vessel:0.01,throat:0.01,brain:0.012},CUT_SOAK={skin:1,muscle:0.55,organ:0.3,gut:0.25};
 const HOLE0=[V4(),V4(),V4(),V4()];function V4(){return new THREE.Vector4(0,0,0,0)}
-function cutMat(m,tissue){if(m.userData.cutU)return m.userData.cutU;const U={uCutM:{value:new THREE.Matrix4()},uCutP:{value:[new THREE.Vector4(0,1,0,1e6),new THREE.Vector4(0,1,0,1e6)]},uCutJ:{value:CUT_JAG[tissue]??0.012},uCutB:{value:CUT_SOAK[tissue]??0.4},uHole:{value:HOLE0},uHoleN:{value:HOLE0},uHoleK:{value:(CUT_HOLE[tissue]??0.3)*(m.userData.shell?0.97:1)},uCoat:{value:CUT_COAT[tissue]??0},uSinge:{value:m.userData.shell?0.013:0},uSear:{value:tissue==='skin'&&!m.userData.shell?1:0}};m.userData.cutU=U;const lit=!!(m.isMeshLambertMaterial||m.isMeshPhongMaterial||m.isMeshStandardMaterial),band=tissue!=='skin';
+function cutMat(m,tissue){if(m.userData.cutU)return m.userData.cutU;const U={uCutM:{value:new THREE.Matrix4()},uCutP:{value:[new THREE.Vector4(0,1,0,1e6),new THREE.Vector4(0,1,0,1e6)]},uCutJ:{value:CUT_JAG[tissue]??0.012},uCutB:{value:CUT_SOAK[tissue]??0.4},uHole:{value:HOLE0},uHoleN:{value:HOLE0},uHoleK:{value:(CUT_HOLE[tissue]??0.3)*(m.userData.shell?0.97:1)},uCoat:{value:CUT_COAT[tissue]??0},uSinge:{value:m.userData.shell?0.013:0},uSear:{value:tissue==='skin'&&!m.userData.shell?1:0},uWetEnv:{value:WET.tex},uInside:{value:0}};m.userData.cutU=U;const lit=!!(m.isMeshLambertMaterial||m.isMeshPhongMaterial||m.isMeshStandardMaterial),band=tissue!=='skin';
   const obc=m.userData.obc0||m.onBeforeCompile,pck=m.userData.pck0||m.customProgramCacheKey;m.userData.obc0=obc;m.userData.pck0=pck;
   m.onBeforeCompile=(sh,r)=>{if(obc)obc.call(m,sh,r);Object.assign(sh.uniforms,U);sh.uniforms.uBodySDF=SDF_U;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvCutW=(modelMatrix*vec4(transformed,1.0)).xyz;');
-    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;uniform mat4 uCutM;uniform vec4 uCutP[2];uniform float uCutJ;uniform float uCutB;uniform vec4 uHole[4];uniform vec4 uHoleN[4];uniform float uHoleK;uniform float uCoat;uniform float uSinge;uniform float uSear;float cutN(vec3 p){return sin(p.x*41.0+sin(p.z*23.0)*1.7)*sin(p.y*37.0+sin(p.x*19.0)*1.3)*0.6+sin(p.x*131.0+p.y*97.0+p.z*113.0)*0.25+sin(p.z*263.0+p.x*211.0)*0.15;}\n'+(band?sdfGLSL(BASE):''))
-      .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nfloat cutNear=1e3,cutNearP=1e3;vec3 cutL=(uCutM*vec4(vCutW,1.0)).xyz;{float nz=cutN(cutL)'+(band?',wb=1.0-smoothstep(0.010,0.022,-bodySDF(cutL))':'')+';for(int k=0;k<2;k++){float d=dot(vCutW,uCutP[k].xyz)+uCutP[k].w,jt='+(band?'mix(uCutJ*nz,-(0.003+uCutJ*(0.5+0.5*nz)),wb)':'uCutJ*nz')+';if(d+jt<0.0)discard;cutNear=min(cutNear,d+jt);cutNearP=min(cutNearP,d+jt);}\nif(uSinge>0.0&&cutNearP<uSinge*(0.7+0.6*(0.5+0.5*cutN(cutL*2.7+vec3(1.3)))))discard;\nif(uHoleK>0.0)for(int k=0;k<4;k++){vec4 h=uHole[k];if(h.w>0.0){vec4 hn=uHoleN[k];vec3 q=cutL-h.xyz;float a=dot(q,hn.xyz),dep=max(0.0,-a)/hn.w,rr=h.w*uHoleK*(1.0-0.85*dep*dep)*(1.0+0.34*cutN(cutL*1.9+float(k)*3.1)),dd=dep<1.0?length(q-hn.xyz*a)-rr:1.0;if(dd<0.0)discard;cutNear=min(cutNear,dd*1.3);}}}')
-      .replace('#include <opaque_fragment>','{float sk=uCutB*(1.0-smoothstep(0.0,0.05+0.035*(0.5+0.5*cutN(cutL*0.37)),cutNear));outgoingLight=mix(outgoingLight,vec3(0.3,0.012,0.018)*(0.45+0.9*dot(outgoingLight,vec3(0.33))),sk*0.92);if(uSear>0.0){float sr=1.0-smoothstep(0.0,0.0065+0.0025*cutN(cutL*1.3),cutNearP);outgoingLight=mix(outgoingLight,vec3(0.07,0.013,0.009)*(0.7+0.6*dot(outgoingLight,vec3(0.33))),sr*0.92);}}\n'+(lit?'if(uCoat>0.0){float bn=0.5+0.5*cutN(cutL*1.7+vec3(7.0));float cv=uCoat*(0.45+0.55*smoothstep(0.2,0.7,bn));outgoingLight=mix(outgoingLight,vec3(0.32,0.012,0.02)*(0.55+0.8*dot(outgoingLight,vec3(0.33))),cv);vec3 vd=normalize(vViewPosition);float sp=pow(max(0.0,dot(normal,normalize(vd+normalize(vec3(0.35,0.8,0.45))))),48.0);outgoingLight+=vec3(0.55,0.32,0.3)*sp*(0.35+0.65*cv);}\n':'')+'#include <opaque_fragment>')};   // soaked in blood near the edge; guts and organs coated in it, wet   // soaked in blood near the edge
-  m.customProgramCacheKey=()=>(pck?pck.call(m):'')+'|cut4'+(band?'b':'');m.needsUpdate=true;return U}
+    sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vCutW;uniform mat4 uCutM;uniform vec4 uCutP[2];uniform float uCutJ;uniform float uCutB;uniform vec4 uHole[4];uniform vec4 uHoleN[4];uniform float uHoleK;uniform float uCoat;uniform float uSinge;uniform float uSear;uniform float uInside;float cutN(vec3 p){return sin(p.x*41.0+sin(p.z*23.0)*1.7)*sin(p.y*37.0+sin(p.x*19.0)*1.3)*0.6+sin(p.x*131.0+p.y*97.0+p.z*113.0)*0.25+sin(p.z*263.0+p.x*211.0)*0.15;}\n'+(lit?'uniform samplerCube uWetEnv;vec3 wetRef(vec3 n,vec3 wp){vec3 wn=inverseTransformDirection(n,viewMatrix),vd=normalize(wp-cameraPosition),rv=reflect(vd,wn);float fr=0.2+0.8*pow(1.0-abs(dot(vd,wn)),4.0);return textureCube(uWetEnv,rv).rgb*fr;}\n':'')+(band?sdfGLSL(BASE):''))
+      .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nfloat cutNear=1e3,cutNearP=1e3;vec3 cutL=(uCutM*vec4(vCutW,1.0)).xyz;'+(band?'if(uInside>0.5&&bodySDF(cutL)>-0.004)discard;':'')+'{float nz=cutN(cutL)'+(band?',wb=1.0-smoothstep(0.010,0.022,-bodySDF(cutL))':'')+';for(int k=0;k<2;k++){float d=dot(vCutW,uCutP[k].xyz)+uCutP[k].w,jt='+(band?'mix(uCutJ*nz,-(0.003+uCutJ*(0.5+0.5*nz)),wb)':'uCutJ*nz')+';if(d+jt<0.0)discard;cutNear=min(cutNear,d+jt);cutNearP=min(cutNearP,d+jt);}\nif(uSinge>0.0&&cutNearP<uSinge*(0.7+0.6*(0.5+0.5*cutN(cutL*2.7+vec3(1.3)))))discard;\nif(uHoleK>0.0)for(int k=0;k<4;k++){vec4 h=uHole[k];if(h.w>0.0){vec4 hn=uHoleN[k];vec3 q=cutL-h.xyz;float a=dot(q,hn.xyz),dep=max(0.0,-a)/hn.w,rr=h.w*uHoleK*(1.0-0.85*dep*dep)*(1.0+0.34*cutN(cutL*1.9+float(k)*3.1)),dd=dep<1.0?length(q-hn.xyz*a)-rr:1.0;if(dd<0.0)discard;cutNear=min(cutNear,dd*1.3);}}}')
+      .replace('#include <opaque_fragment>','{float sk=uCutB*(1.0-smoothstep(0.0,0.05+0.035*(0.5+0.5*cutN(cutL*0.37)),cutNear));outgoingLight=mix(outgoingLight,vec3(0.3,0.012,0.018)*(0.45+0.9*dot(outgoingLight,vec3(0.33))),sk*0.92);'+(lit?'outgoingLight+=wetRef(normal,vCutW)*sk*0.5;':'')+'if(uSear>0.0){float sr=1.0-smoothstep(0.0,0.0065+0.0025*cutN(cutL*1.3),cutNearP);outgoingLight=mix(outgoingLight,vec3(0.07,0.013,0.009)*(0.7+0.6*dot(outgoingLight,vec3(0.33))),sr*0.92);}}\n'+(lit?'if(uCoat>0.0){float bn=0.5+0.5*cutN(cutL*1.7+vec3(7.0));float cv=uCoat*(0.45+0.55*smoothstep(0.2,0.7,bn));outgoingLight=mix(outgoingLight,vec3(0.32,0.012,0.02)*(0.55+0.8*dot(outgoingLight,vec3(0.33))),cv);vec3 vd=normalize(vViewPosition);float sp=pow(max(0.0,dot(normal,normalize(vd+normalize(vec3(0.35,0.8,0.45))))),48.0);outgoingLight+=vec3(0.55,0.32,0.3)*sp*(0.35+0.65*cv)+wetRef(normal,vCutW)*cv*0.45;}\n':'')+'#include <opaque_fragment>')};   // soaked in blood near the edge; guts and organs coated in it, wet   // soaked in blood near the edge
+  m.customProgramCacheKey=()=>(pck?pck.call(m):'')+'|cut5'+(band?'b':'');m.needsUpdate=true;return U}
 function newPiece(pivot,kind){const g=new THREE.Group();g.position.copy(pivot);scene.add(g);g.updateMatrixWorld(true);
   const P={gen:NPC.gen,npc:NPC,g,kind,vel:V(),ang:V(),r:kind==='body'?0.26:kind==='head'?0.13:0.09,body:null,arms:[null,null],clips:[],held:null,captured:false,dead:true,rest:0,pooled:false,head:kind!=='arm'&&kind!=='lower',big:kind==='body',hit:0,sleep:false};
   PIECES.push(P);return P}
 const cutNjs=(x,y,z)=>Math.sin(x*41+Math.sin(z*23)*1.7)*Math.sin(y*37+Math.sin(x*19)*1.3)*0.6+Math.sin(x*131+y*97+z*113)*0.25+Math.sin(z*263+x*211)*0.15;   // the same roughness as the shader
-const FLESH=(()=>{const W=256,c=document.createElement('canvas');c.width=c.height=W;const g=c.getContext('2d');g.fillStyle='#6a0a10';g.fillRect(0,0,W,W);   // raw meat: red muscle grain, pale streaks of fat, dark blood
-  for(let k=0;k<900;k++){const x=Math.random()*W,y=Math.random()*W,l=6+Math.random()*26,a=0.35+Math.random()*0.25;g.strokeStyle=`rgba(${Math.random()<0.5?150:60},${Math.random()*20|0},${10+Math.random()*20|0},${0.25+Math.random()*0.35})`;g.lineWidth=0.6+Math.random()*1.6;g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(a)*l,y+Math.sin(a)*l);g.stroke()}
-  for(let k=0;k<26;k++){let x=Math.random()*W,y=Math.random()*W;g.strokeStyle=`rgba(${225+Math.random()*30|0},${170+Math.random()*50|0},${150+Math.random()*40|0},${0.35+Math.random()*0.4})`;g.lineWidth=1+Math.random()*3;g.beginPath();g.moveTo(x,y);for(let j=0;j<6;j++){x+=(Math.random()-0.3)*18;y+=(Math.random()-0.5)*14;g.lineTo(x,y)}g.stroke()}
-  for(let k=0;k<60;k++){const x=Math.random()*W,y=Math.random()*W,r=2+Math.random()*9,gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(35,0,2,0.8)');gr.addColorStop(1,'rgba(35,0,2,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,6.283);g.fill()}
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2.5,2.5);return new THREE.MeshPhongMaterial({map:t,bumpMap:t,bumpScale:0.004,specular:0x3a1010,shininess:70,side:THREE.DoubleSide})})();
+const FLESH=WET.mat((()=>{const t=FLESH_TEX.clone();t.repeat.set(1.4,1.4);t.needsUpdate=true;return new THREE.MeshPhongMaterial({map:t,bumpMap:t,bumpScale:3,specular:0x5a2626,shininess:80,side:THREE.DoubleSide})})(),0.3);   // the meat face of a cut: wet, every bundle and fat streak catching the light
 let capN=0;
 function sdfGLSL(q){if(q.form===3)return PM.glsl;const B=q.body,H=q.hs,SR=0.085*q.arm*1.04,hcy=0.03*H*q.hy,hx=0.13*H,hu=0.12*H*q.hy,hl=B.chin*H*q.hy,hz=hx*q.hd,ch=B.ty-B.by,cb=(B.br-B.tr)/ch,ca=Math.sqrt(1-cb*cb),f=x=>'('+x.toFixed(6)+')';   // the body's shape (the mould it was made from), for the meat face to know how far in from the skin it is
   return 'float sEll(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k1>1e-9?k0*(k0-1.0)/k1:-r.x;}float sMin(float a,float b,float k){float h=max(k-abs(a-b),0.0)/k;return min(a,b)-h*h*k*0.25;}'
@@ -2642,8 +2775,13 @@ function clipPiece(P,obj,y,keepAbove,capR,ext=null){clipPlane(P,obj,V(0,keepAbov
 const CUTOBJS=new Set();
 function ownMats(obj){if(obj.userData.own)return;obj.userData.own=true;obj.traverse(o=>{if(o.isMesh&&!o.userData.cap&&!o.userData.hull)o.material=cloneMat(o.material)})}   // the live NPC shares some materials (its insides): give it its own before cutting
 function holeMats(obj){const mats=[];obj.traverse(o=>{if(!o.isMesh||o.userData.cap||o.userData.hull)return;const t=o.userData.tissue||'skin';for(const m of Array.isArray(o.material)?o.material:[o.material]){const U=cutMat(m,t);U.uHole.value=obj.userData.holeArr;U.uHoleN.value=obj.userData.holeNArr;mats.push(U.uCutM.value);if(!m.userData.shell)m.side=THREE.DoubleSide}});return mats}
+const BOWL_G=new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2);
+function holeBowls(obj,H){const B=obj.userData.bowls||(obj.userData.bowls=[]);   // behind every hole the body is solid meat: a bowl of raw flesh under the wound (kept inside the body's shape), so you look into a crater, never into an empty shell
+  for(let k=0;k<Math.max(B.length,H.length);k++){const h=H[k];let m=B[k];if(!h){if(m)m.visible=false;continue}
+    if(!m){const mat=WET.mat(new THREE.MeshPhongMaterial({color:0xc06060,map:FLESH_TEX,bumpMap:FLESH_TEX,bumpScale:3,specular:0x5a2a2a,shininess:80,side:THREE.BackSide}),0.3);m=new THREE.Mesh(BOWL_G,mat);m.userData.cap=true;m.userData.bowl=true;m.castShadow=false;cutMat(mat,'flesh').uInside.value=1;obj.add(m);B[k]=m}
+    m.visible=true;m.position.copy(h.c);m.quaternion.setFromUnitVectors(V(0,1,0),h.n.clone().negate());m.scale.set(h.r*1.3,h.r*1.05,h.r*1.3)}}
 function syncHoles(obj){const H=obj.userData.holes||[];if(!obj.userData.holeArr){obj.userData.holeArr=[V4(),V4(),V4(),V4()];obj.userData.holeNArr=[V4(),V4(),V4(),V4()]}for(let k=0;k<4;k++){const h=H[k];if(h){obj.userData.holeArr[k].set(h.c.x,h.c.y,h.c.z,h.r);obj.userData.holeNArr[k].set(h.n.x,h.n.y,h.n.z,Math.min(0.13,h.r*1.8))}else obj.userData.holeArr[k].set(0,0,0,0)}
-  if(!H.length)return;ownMats(obj);let inner=null;obj.traverse(o=>{if(o.userData.inner)inner=o});if(inner)inner.visible=true;obj.userData.cutMs=holeMats(obj);CUTOBJS.add(obj);obj.updateWorldMatrix(true,false);const inv=obj.matrixWorld.clone().invert();for(const m of obj.userData.cutMs)m.copy(inv)}
+  if(!H.length)return;ownMats(obj);let inner=null;obj.traverse(o=>{if(o.userData.inner)inner=o});if(inner)inner.visible=true;holeBowls(obj,H);obj.userData.cutMs=holeMats(obj);for(const m of obj.userData.bowls)obj.userData.cutMs.push(m.material.userData.cutU.uCutM.value);CUTOBJS.add(obj);obj.updateWorldMatrix(true,false);const inv=obj.matrixWorld.clone().invert();for(const m of obj.userData.cutMs)m.copy(inv)}
 function addHole(obj,lp,r,ln=null){const H=obj.userData.holes||(obj.userData.holes=[]);let best=null,bd=1e9;for(const h of H){const d=h.c.distanceTo(lp);if(d<bd){bd=d;best=h}}   // a new hole, or a bigger one if it lands on or next to an old one
   const n=ln?ln.clone().normalize():lp.clone().sub(V(0,(CUT.neck+CUT.bot)*0.5,0)).setY(0).normalize();let h;if(best&&(bd<best.r+r*0.7||H.length>=4)){best.r=Math.min(0.13,Math.max(best.r,r)+r*0.35);best.c.lerp(lp,0.25);best.n.lerp(n,0.3).normalize();h=best}else{h={c:lp.clone(),n,r};H.push(h)}syncHoles(obj);return h}
 function setHoles(obj,list){obj.userData.holes=list.map(h=>({c:h.c.clone(),n:h.n.clone(),r:h.r}));syncHoles(obj)}
@@ -2679,7 +2817,7 @@ function killed(name){const KN=NPC;if(!NPC.counted)MON.queue.push({t:0.02,fn:()=
 function wound(body,pt,claw=false){const rc=new THREE.Raycaster(),fur=body.children.find(o=>o.isMesh);if(!fur)return;body.updateMatrixWorld(true);   // a bloody gash on the fur, where it was hit
   const c=body.localToWorld(V(0,CUT.torso*0.5,0)),out=pt.clone().sub(c).normalize();rc.set(pt.clone().addScaledVector(out,0.4),out.clone().negate());const h=rc.intersectObject(fur)[0];if(!h)return;
   const n=h.face.normal.clone().transformDirection(fur.matrixWorld),lp=body.worldToLocal(h.point.clone()),ln=n.clone().transformDirection(body.matrixWorld.clone().invert()).normalize();
-  const mk=(w,hh,off,rot)=>{const m=new THREE.Mesh(BALL,new THREE.MeshLambertMaterial({color:0x5e0000}));m.scale.set(w,hh,0.004);m.position.copy(lp).addScaledVector(ln,0.002);
+  const mk=(w,hh,off,rot)=>{const m=new THREE.Mesh(BALL,WET.mat(new THREE.MeshPhongMaterial({color:0x5e0000,specular:0x7a3030,shininess:120}),0.45));m.scale.set(w,hh,0.004);m.position.copy(lp).addScaledVector(ln,0.002);
     m.quaternion.setFromUnitVectors(ZA,ln);m.rotateZ(rot);m.translateX(off);body.add(m)};
   if(claw){const r=Math.random()*3;for(const o of [-0.025,0,0.025])mk(0.006,0.06,o,r)}else mk(0.03+Math.random()*0.02,0.025+Math.random()*0.02,0,Math.random()*3)}
 const inPiece=(o,P)=>{while(o&&o!==P.g)o=o.parent;return !!o},inScene=o=>{while(o&&o.parent)o=o.parent;return o===scene};
@@ -2711,7 +2849,7 @@ function stepVanish(dt){   // a killed NPC goes away: each of its pieces 3 secon
 const JR={wrist:1,elbow:2,shoulder:3};
 function tornAt(k,joint){if((JR[NPC.limb[k]]||0)<JR[joint])NPC.limb[k]=joint;if(joint==='shoulder')NPC.arms[k]=false}   // an arm torn at a joint can't be used any more
 function applyLimbs(){const G=NPC.G;for(const k of [0,1]){const lb=NPC.limb[k];if(!lb)continue;const a=G.arms[k];for(const n of TAKE[lb]){const m=n==='hand'?a.hand:a[n];if(m)m.visible=false}   // the living model matches what was torn off while it was down
-    if(lb==='shoulder'){if(!G.body.userData.sock||!G.body.userData.sock[k])shoulderSocket(G.body,k);bleed(G.body,SHL(k),SHL(k).setY(0.3).normalize(),3,40)}
+    if(lb==='shoulder'){let S=null;if(!G.body.userData.sock||!G.body.userData.sock[k])S=shoulderSocket(G.body,k,armAxis(a.up));bleed(G.body,S?S.cut:SHL(k),S?S.dir:SHL(k).setY(0.3).normalize(),3,40)}
     else{const end=lb==='elbow'?a.up:a.fo;if(!end.userData.stumped)limbStump(end,lb,false);bleed(end,V(0,1,0),V(0,1,0),3,30)}}}
 function injury(){const L={wrist:8,elbow:16,shoulder:26},lost=(L[NPC.limb[0]]||0)+(L[NPC.limb[1]]||0);return Math.min(1,Math.max(0,(100-NPC.hp+lost-35)/50))}   // how badly hurt: every blow, bite and torn-off arm counts. Past about half, it limps; near the end it can only drag itself
 function poseNPC(dt){const G=NPC.G,sp=NPC.vel.length(),fwd=V(Math.sin(NPC.yaw),0,Math.cos(NPC.yaw)),left=V(Math.cos(NPC.yaw),0,-Math.sin(NPC.yaw));NPC.phase+=dt*(2+sp*4);
@@ -2882,6 +3020,20 @@ function standUp(P){P.g.updateMatrixWorld(true);const p=P.g.position;NPC.pos.set
   NPC.G.root.visible=true;NPC.state='alive';NPC.P=null;NPC.stun=0.6;NPC.vel.set(0,0,0);poseNPC(0);NPC.G.root.updateMatrixWorld(true);applyLimbs()}
 
 // ---- pieces: they fly, tumble, bounce, splat and bleed
+// ---- a torn-off arm is floppy too: its forearm hangs and swings from the elbow, its hand from the wrist, under their own weight and every jerk you give it
+const SWING=[],_sw0=V(),_sw1=V(),_sw2=V(),_sw3=V(),_swq=new THREE.Quaternion(),_swq2=new THREE.Quaternion();
+function swingJoint(P,parent,at,members,tip,maxA,stiff=0.015){parent.updateWorldMatrix(true,true);const pv=new THREE.Group();pv.position.copy(at);parent.add(pv);pv.updateWorldMatrix(true,false);for(const m of members)if(m&&m.parent)pv.attach(m);   // a bend point: what's past it turns about it
+  const rest=tip.clone().sub(at),L=rest.length();rest.normalize();const w=parent.localToWorld(tip.clone());const J={P,pv,parent,rest,L,maxA,stiff,tip:w.clone(),prv:w.clone()};SWING.push(J);return J}
+function stepSwing(dt){const g=9.8*dt*dt;for(let i=0;i<SWING.length;i++){const J=SWING[i];if(!J.pv.parent||!PIECES.includes(J.P)){SWING.splice(i--,1);continue}
+    J.parent.updateWorldMatrix(true,false);const o=J.pv.getWorldPosition(_sw0),qp=J.parent.getWorldQuaternion(_swq),rw=_sw1.copy(J.rest).applyQuaternion(qp);
+    const t=J.tip,q=J.prv,vx=(t.x-q.x)*0.95,vy=(t.y-q.y)*0.95,vz=(t.z-q.z)*0.95;q.copy(t);t.x+=vx;t.y+=vy-g;t.z+=vz;   // it swings and falls
+    const d=_sw2.copy(t).sub(o);if(d.lengthSq()<1e-10)d.copy(rw);d.normalize().lerp(rw,J.stiff).normalize();   // and is pulled a little back toward how it hung on the body
+    const a=d.angleTo(rw);if(a>J.maxA){const pp=_sw3.copy(d).addScaledVector(rw,-d.dot(rw));if(pp.lengthSq()<1e-10)pp.set(1,0,0);pp.normalize();d.copy(rw).multiplyScalar(Math.cos(J.maxA)).addScaledVector(pp,Math.sin(J.maxA))}   // a joint only bends so far
+    t.copy(o).addScaledVector(d,J.L);if(t.y<0.03){t.y=0.03;d.copy(t).sub(o).normalize();t.copy(o).addScaledVector(d,J.L)}   // it lies on the floor, not through it
+    J.pv.quaternion.setFromUnitVectors(J.rest,d.applyQuaternion(_swq2.copy(qp).invert()))}}
+function floppyArm(A){const f=n=>A.g.children.find(c=>c.userData.seg===n),fo=f('fo'),h=f('hand');if(!fo)return;A.g.updateMatrixWorld(true);   // the elbow, then the wrist
+  const E=fo.position.clone(),Wl=A.g.worldToLocal(fo.localToWorld(V(0,1,0))),JE=swingJoint(A,A.g,E,[fo,h,f('el')].filter(m=>m&&m!==f('el')),Wl,2.3);
+  if(h){const hw=JE.pv.worldToLocal(h.getWorldPosition(V())),dir=JE.pv.worldToLocal(A.g.localToWorld(Wl.clone())).sub(JE.pv.worldToLocal(A.g.localToWorld(E.clone()))).normalize();swingJoint(A,JE.pv,hw,[h],hw.clone().addScaledVector(dir,0.07),1.3,0.03)}}
 // ---- ragdoll: a dead or caught body's arms go limp: they swing from the shoulders, fold at the elbows, flop with every move and lie where they fall
 const _ry=V(0,1,0),_rq=new THREE.Quaternion();
 function stepRagdoll(dt){const g=V(0,-9.8*dt*dt,0);
@@ -2980,14 +3132,16 @@ function headBurst(P,how){if(P&&P.npc)NPC=P.npc;const b=P?P.body:NPC.G.body;if(!
   spray(pts.head,V(0,1,0),140,4.5,1.4,1.4);squirtAt(pts.head,30,P&&P.body||null);chunks(pts.head,22,3.2);for(let k=0;k<6;k++){const a=Math.random()*6.283;gush(pts.head,V(Math.cos(a),0.3+Math.random()*0.5,Math.sin(a)),3+Math.random()*3,0.2+Math.random()*0.2,0.008+Math.random()*0.006)}
   goreSnd('crack');goreSnd('splat');goreSnd('squelch');P.vel.add(V(0,-0.5,0));P.ang.set(Math.random()-0.5,0,Math.random()-0.5).multiplyScalar(3);
   if(pts.head.distanceTo(camera.getWorldPosition(V()))<1.4)bloodOnView(1.4);killed(how)}
+const NECK_T=0.32,NECK_Z=0.06,neckY=z=>CUT.neck+NECK_T*(NECK_Z-z),NECK_N=V(0,1,NECK_T).normalize(),NECK_D=NECK_N.dot(V(0,CUT.neck,NECK_Z));   // the neck tear: under the chin in front, rising toward the back of the neck (the head sits forward on the body), so the top of the back and the shoulders stay on
 function ripHead(P,i,how='RIP HEAD OFF'){if(P&&P.npc)NPC=P.npc;if(!P)P=npcToPiece(false);const pts=bodyPts(P.body),H=newPiece(pts.head,'head');   // the head comes off in your hand
-  H.body=copyInto(P.body,H.g);clipPiece(H,H.body,CUT.neck,true,CUT.neckR,{spine:0.2,throat:0.06,vessel:0.08,muscle:0.018,ribs:-0.05,bone:-0.06,organ:-0.06,gut:-0.3});clipPiece(P,P.body,CUT.neck,false,CUT.neckR,{spine:-0.2,throat:0.012,vessel:0.04,muscle:0.008});P.head=false;   // the spine is pulled out with the head
-  {const la=V(0,CUT.neck-0.004,0),lb=V(0,CUT.neck+0.004,0),TG=tearGroup(()=>(H.body.localToWorld(la.clone()).distanceTo(P.body.localToWorld(lb.clone()))-0.008)/0.28,[[0.06,0.36],[0.4,0.8],[0.9,0.95]]),   // the further the head goes, the further the tearing gets
-    X=(kind,x,z,o={})=>tissue(H.body,V(x,CUT.neck-0.004,z),P.body,V(x,CUT.neck+0.004,z),kind,Object.assign({grp:TG},o));   // what the neck was made of, stretching between the head and the body
+  H.body=copyInto(P.body,H.g);clipPlane(H,H.body,NECK_N,NECK_D,{spine:0.012,throat:0.06,vessel:0.08,muscle:0.018,ribs:-0.05,bone:-0.06,organ:-0.06,gut:-0.3},0.5,CUT.neckR);clipPlane(P,P.body,NECK_N.clone().negate(),-NECK_D,{spine:-0.2,throat:0.012,vessel:0.04,muscle:0.008},0.5,CUT.neckR);P.head=false;   // the spine is pulled out with the head
+  {const la=V(0,neckY(0)-0.004,0),lb=V(0,neckY(0)+0.004,0),TG=tearGroup(()=>(H.body.localToWorld(la.clone()).distanceTo(P.body.localToWorld(lb.clone()))-0.008)/0.28,[[0.06,0.36],[0.4,0.8],[0.9,0.95]]),   // the further the head goes, the further the tearing gets
+    X=(kind,x,z,o={})=>tissue(H.body,V(x,neckY(z)-0.004,z),P.body,V(x,neckY(z)+0.004,z),kind,Object.assign({grp:TG},o));   // what the neck was made of, stretching between the head and the body
     for(let j=0;j<8;j++){const a=Math.random()*6.283,r=0.05+Math.random()*0.04;X('flesh',Math.cos(a)*r,Math.sin(a)*r)}
-    X('nerve',0,-0.05,{rK:2.2,lenK:0.8});X('throat',0,0.05);for(const s of [-1,1]){X('artery',0.03*s,0.03);X('vein',0.06*s,0.02,{rK:1.2});bundle(H.body,V(0.065*s,CUT.neck-0.004,-0.01),P.body,V(0.065*s,CUT.neck+0.004,-0.01),4,0.02,{grp:TG});bundle(H.body,V(0.03*s,CUT.neck-0.004,-0.065),P.body,V(0.03*s,CUT.neck+0.004,-0.065),3,0.018,{grp:TG});X('tendon',0.045*s,-0.045)}
+    X('nerve',0,-0.05,{rK:2.2,lenK:0.8});X('throat',0,0.05);for(const s of [-1,1]){X('artery',0.03*s,0.03);X('vein',0.06*s,0.02,{rK:1.2});bundle(H.body,V(0.065*s,neckY(-0.01)-0.004,-0.01),P.body,V(0.065*s,neckY(-0.01)+0.004,-0.01),4,0.02,{grp:TG});bundle(H.body,V(0.03*s,neckY(-0.065)-0.004,-0.065),P.body,V(0.03*s,neckY(-0.065)+0.004,-0.065),3,0.018,{grp:TG});X('tendon',0.045*s,-0.045)}
     for(let j=0;j<7;j++){const a=Math.random()*6.283,r=0.02+Math.random()*0.06;X('fascia',Math.cos(a)*r,Math.sin(a)*r)}}
-  bleed(P.body,V(0,CUT.neck,0),V(0,1,0),6,110);bleed(H.body,V(0,CUT.neck,0),V(0,-1,0),4,30);spray(pts.neck,V(0,1,0),90,4,0.9,1.2);squirtAt(pts.neck,24,P.body);chunks(pts.neck,8,2);goreSnd('crack');goreSnd('squelch');
+  rope({obj:H.body,lp:V(0,neckY(-0.05)+0.006,-0.05)},null,10,0.022,0.0115,0xe6dac2,{look:'spine',ttl:900,blood:0.35});   // the spine, pulled out with the head: a chain of vertebrae that bends and swings
+  bleed(P.body,V(0,neckY(0),0),NECK_N,6,110);bleed(H.body,V(0,neckY(0),0),NECK_N.clone().negate(),4,30);spray(pts.neck,V(0,1,0),90,4,0.9,1.2);squirtAt(pts.neck,24,P.body);chunks(pts.neck,8,2);goreSnd('crack');goreSnd('squelch');
   if(i!=null){H.held={i,lp:H.g.worldToLocal(pts.head.clone())};MON.hold[i]={P:H}}else{H.vel.copy(camera.getWorldDirection(V()).negate().multiplyScalar(4).add(V(0,3,0)));H.ang.set(4,2,1)}
   P.vel.set(0,0.5,0);P.ang.set(-1.5,0,0.5);bloodOnView(0.8);killed(how);return H}
 const JOINT={up:'shoulder',fo:'elbow',hand:'wrist'},TAKE={shoulder:['up','fo','el','sh','hand'],elbow:['fo','el','hand'],wrist:['hand']};
@@ -3010,13 +3164,13 @@ const XSEC=[1,2,1,2].map((nb,v)=>{const W=256,c=document.createElement('canvas')
   if(nb===2)for(let k=0;k<9;k++){const a=-2.6+k*0.32,r=C*rnd(0.72,0.8);g.fillStyle='#ece2d0';g.beginPath();g.ellipse(C+Math.cos(a)*r,C+Math.sin(a)*r,C*0.045,C*0.03,a,0,7);g.fill()}   // near the wrist: the tendons, bunched round the edge
   for(let k=0;k<26;k++){g.fillStyle=`rgba(${Math.random()<0.5?'40,0,4':'90,4,10'},${rnd(0.25,0.55)})`;g.beginPath();g.arc(rnd(20,236),rnd(20,236),rnd(3,13),0,7);g.fill()}   // pooled and clotting blood
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return new THREE.MeshPhongMaterial({map:t,bumpMap:t,bumpScale:0.9,specular:0x6a2a2a,shininess:70})});
-const FLAP=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),CART=new THREE.MeshPhongMaterial({color:0xeef0ea,specular:0x9a9a9a,shininess:110}),MARROW=new THREE.MeshLambertMaterial({color:0x5c0d0d}),
-  TUBE_M={tendon:new THREE.MeshPhongMaterial({color:0xe6dccb,specular:0x555555,shininess:60}),artery:new THREE.MeshPhongMaterial({color:0xa3141c,specular:0x663333,shininess:80}),vein:new THREE.MeshPhongMaterial({color:0x3e0a1a,specular:0x442222,shininess:70}),nerve:new THREE.MeshPhongMaterial({color:0xeadcab,specular:0x333333,shininess:40})};
+const FLAP=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),CART=WET.mat(new THREE.MeshPhongMaterial({color:0xeef0ea,specular:0x9a9a9a,shininess:110}),0.25),MARROW=WET.mat(new THREE.MeshPhongMaterial({color:0x5c0d0d,specular:0x5a2a2a,shininess:90}),0.35),
+  TUBE_M={tendon:WET.mat(new THREE.MeshPhongMaterial({color:0xe6dccb,specular:0x555555,shininess:60}),0.3),artery:WET.mat(new THREE.MeshPhongMaterial({color:0xa3141c,specular:0x663333,shininess:80}),0.35),vein:WET.mat(new THREE.MeshPhongMaterial({color:0x3e0a1a,specular:0x442222,shininess:70}),0.35),nerve:WET.mat(new THREE.MeshPhongMaterial({color:0xeadcab,specular:0x333333,shininess:40}),0.25)};
 function xsGeo(r){const g=new THREE.CircleGeometry(r,30,0,6.283);g.rotateX(-Math.PI/2);const p=g.attributes.position,ph=Math.random()*6;   // the cut face: domed a little, its edge ragged
-  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),q=Math.hypot(x,z)/r,a=Math.atan2(z,x),j=q>0.98?0.9+0.16*Math.sin(a*7+ph)*Math.sin(a*3-ph):1;p.setXYZ(i,x*j,r*0.2*(1-q*q)+0.004,z*j)}g.computeVertexNormals();return g}
-function flapGeo(r){const g=new THREE.RingGeometry(r*0.82,r*1.18,30,2);g.rotateX(-Math.PI/2);const p=g.attributes.position,col=[],ph=Math.random()*6;   // torn skin round the edge, curling back
-  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),q=Math.hypot(x,z)/r,a=Math.atan2(z,x),o=Math.max(0,q-0.82)/0.36,lg=0.6+0.8*Math.max(0,Math.sin(a*5+ph))*Math.max(0,Math.sin(a*2-ph*0.7)),rr=r*(0.82+(q-0.82)*lg);
-    p.setXYZ(i,x/q/r*rr,-o*o*r*0.45*lg+0.002,z/q/r*rr);const t=Math.min(1,o*1.2);col.push(0.36+(0.78-0.36)*t+Math.random()*0.04,0.03+(0.6-0.03)*t,0.05+(0.54-0.05)*t)}
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),q=Math.hypot(x,z)/r,a=Math.atan2(z,x),j=q>0.98?0.97+0.04*Math.sin(a*5+ph)*Math.sin(a*3-ph):1;p.setXYZ(i,x*j,r*0.2*(1-q*q)+0.004,z*j)}g.computeVertexNormals();return g}
+function flapGeo(r){const g=new THREE.RingGeometry(r*0.86,r*1.08,36,2);g.rotateX(-Math.PI/2);const p=g.attributes.position,col=[],ph=Math.random()*6;   // torn skin round the edge, curling back
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),q=Math.hypot(x,z)/r,a=Math.atan2(z,x),o=Math.max(0,q-0.86)/0.22,lg=0.75+0.35*(0.5+0.5*Math.sin(a*3+ph))*(0.6+0.4*Math.sin(a*7-ph*1.3)),rr=r*(0.86+(q-0.86)*lg*0.7);
+    p.setXYZ(i,x/q/r*rr,-o*o*r*0.6*lg+0.002,z/q/r*rr);const t=Math.min(1,o*1.2);col.push(0.36+(0.3-0.36)*t+Math.random()*0.04,0.03+(0.12-0.03)*t,0.05+(0.07-0.05)*t)}
   g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();return g}
 function hangTube(g,x,z,len,r,m){const pts=[];let p=V(x,0,z),d=V((Math.random()-0.5)*0.6,1,(Math.random()-0.5)*0.6).normalize();for(let k=0;k<5;k++){pts.push(p.clone());d.add(V((Math.random()-0.5)*0.5,-0.25,(Math.random()-0.5)*0.5)).normalize();p.addScaledVector(d,len/4)}   // a loose end of tendon or vessel hanging out
   const t=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),10,r,6),m);t.castShadow=false;g.add(t);const e=new THREE.Mesh(new THREE.SphereGeometry(r*1.15,6,4),m);e.position.copy(pts[4]);g.add(e)}
@@ -3033,28 +3187,64 @@ const STUMP_R=BASE.form===3?{elbow:[PM.me.capR.elbow*1.02,PM.me.capR.elbow*0.98]
 function limbStump(seg,joint,part){seg.userData.stumped=true;const r=STUMP_R[joint][part?1:0],k=r/(joint==='elbow'?(part?0.042:0.045):(part?0.034:0.036)),bn=STUMPS[joint][part?1:0].map(([x,z,br,len,kn])=>[x*k,z*k,br*k,len*k,kn]);   // part: the start of the torn-off piece; otherwise the end left on the arm
   return part?jointStump(seg,V(0,0,0),V(0,-1,0),r,bn,seg.scale,{two:joint==='wrist',tubes:false}):jointStump(seg,V(0,1,0),V(0,1,0),r,bn,seg.scale,{two:joint==='wrist'})}
 function danglers(obj,lp,n,two){for(let j=0;j<n;j++){const k=two&&j<3?'tendon':['tendon','artery','vein','nerve'][j%4],c=k==='tendon'?0xe6dccb:k==='artery'?0xa3141c:k==='vein'?0x3e0a1a:0xeadcab;   // tendons and vessels hanging loose from a torn-off part: they swing as you move it
-  rope({obj,lp:lp.clone().add(V((Math.random()-0.5)*0.03,(Math.random()-0.5)*0.03,(Math.random()-0.5)*0.03))},null,5,0.012+Math.random()*0.012,k==='tendon'?0.0026:k==='nerve'?0.002:0.0032,c,{ttl:600})}}
-function shoulderSocket(body,k){(body.userData.sock||(body.userData.sock=[false,false]))[k]=true;body.updateWorldMatrix(true,false);const sl=SHL(k),out=V(Math.sign(sl.x),0.2,0).normalize();   // the arm's gone: a ragged hole into the shoulder, the white cup the arm bone sat in, torn muscle round it, vessels hanging out
-  const hs=surfaceHit(body,body.localToWorld(sl.clone().addScaledVector(out,0.1)));if(!hs)return;addHole(body,hs.lp,BASE.form===3?PM.me.capR.shoulder*1.12:0.06,hs.ln);
-  const g=new THREE.Group();g.position.copy(hs.lp);g.quaternion.setFromUnitVectors(V(0,1,0),hs.ln);body.add(g);g.userData.stump=true;
-  const rim=new THREE.Mesh(flapGeo(0.05),FLAP);rim.scale.set(1.1,0.6,1.1);g.add(rim);const cup=new THREE.Mesh(new THREE.SphereGeometry(0.021,14,8,0,6.283,0,1.0),CART);cup.position.y=-0.034;cup.rotation.x=Math.PI;cup.material=CART;g.add(cup);
-  const lab=new THREE.Mesh(new THREE.TorusGeometry(0.021,0.004,6,16),STUMP_MEAT);lab.rotation.x=Math.PI/2;lab.position.y=-0.03;g.add(lab);   // the cup, and the torn ring of gristle round it
-  for(let j=0;j<4;j++){const kd=['artery','vein','nerve','tendon'][j],c=kd==='artery'?0xa3141c:kd==='vein'?0x3e0a1a:kd==='nerve'?0xeadcab:0xe6dccb;rope({obj:body,lp:hs.lp.clone().addScaledVector(hs.ln,-0.012).add(V((Math.random()-0.5)*0.04,-0.01-Math.random()*0.02,(Math.random()-0.5)*0.03))},null,5,0.013+Math.random()*0.01,kd==='nerve'?0.0022:0.0032,c,{ttl:600})}}
-function ripArm(k,i,P0=null,seg='up'){if(P0&&P0.npc)NPC=P0.npc;const joint=JOINT[seg]||'shoulder',take=TAKE[joint];let A,src,body=null,sdir=V(0,1,0),stumpObj=null;   // tear an arm off at a joint: that part stays in your hand, the stump pumps blood
+  rope({obj,lp:lp.clone().add(V((Math.random()-0.5)*0.03,(Math.random()-0.5)*0.03,(Math.random()-0.5)*0.03))},null,5,0.012+Math.random()*0.012,k==='tendon'?0.0026:k==='nerve'?0.002:0.0032,c,{ttl:600,look:k})}}
+const SH_KEEP=0.035;   // how far down the arm a torn-off arm gives way: its round top stays on the body, as the shoulder
+function armAxis(up){if(!up)return null;up.updateWorldMatrix(true,false);if(!up.geometry.boundingBox)up.geometry.computeBoundingBox();const bb=up.geometry.boundingBox,s=up.getWorldScale(V());   // where an upper arm runs (shoulder to elbow), and how thick it is
+  return {a:up.localToWorld(V(0,0,0)),b:up.localToWorld(V(0,1,0)),R:Math.max(0.03,Math.min(0.09,Math.min(bb.max.x-bb.min.x,bb.max.z-bb.min.z)/2*s.x)),mat:up.material}}
+const INNER_GLSL=`varying vec3 vTP;
+float h31(vec3 p){p=fract(p*0.3183099+vec3(0.71,0.113,0.419));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
+float vn(vec3 x){vec3 i=floor(x),f=fract(x),u=f*f*(3.0-2.0*f);return mix(mix(mix(h31(i),h31(i+vec3(1.0,0.0,0.0)),u.x),mix(h31(i+vec3(0.0,1.0,0.0)),h31(i+vec3(1.0,1.0,0.0)),u.x),u.y),mix(mix(h31(i+vec3(0.0,0.0,1.0)),h31(i+vec3(1.0,0.0,1.0)),u.x),mix(h31(i+vec3(0.0,1.0,1.0)),h31(i+vec3(1.0,1.0,1.0)),u.x),u.y),u.z);}
+float fbm(vec3 p){return 0.5*vn(p)+0.25*vn(p*2.03+3.1)+0.125*vn(p*4.07+7.7)+0.0625*vn(p*8.13+1.3);}
+vec3 vor(vec3 p){vec3 i=floor(p),f=fract(p);float d1=9.0,d2=9.0,id=0.0;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 g=vec3(float(x),float(y),float(z)),c=i+g,o=vec3(h31(c),h31(c+11.3),h31(c+23.7));float d=length(g+o-f);if(d<d1){d2=d1;d1=d;id=h31(c+5.1);}else if(d<d2)d2=d;}return vec3(d1,d2,id);}
+float fwF(float a){return 1.0-smoothstep(0.6,1.4,fwidth(a));}
+vec3 inBump(vec3 p,vec3 n,float h){vec3 dpx=dFdx(p),dpy=dFdy(p),r1=cross(dpy,n),r2=cross(n,dpx);float det=dot(dpx,r1);vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(det)*n-g);}
+`;
+const INNER_LOOK={
+  muscle:`vec3 v=vor(vec3(P.x*55.0,P.y*9.0,P.z*55.0)+vec3(fbm(P*30.0),fbm(P*30.0+4.0),fbm(P*30.0+8.0))*0.9);float edge=(1.0-smoothstep(0.0,0.06,v.y-v.x))*(0.3+0.7*v.z),fa=(P.x+P.z)*1500.0+vn(P*90.0)*5.0,fib=sin(fa)*fwF(fa);   // muscle: bundles running along the body, fine fibres in each, pale fascia between, marbled with fat
+    vec3 c=diffuseColor.rgb*(0.8+0.32*v.z)*(0.88+0.12*fib);float fat=smoothstep(0.66,0.74,fbm(vec3(P.x*45.0,P.y*15.0,P.z*45.0))),clot=smoothstep(0.7,0.85,fbm(P*25.0+5.0));
+    c=mix(c,vec3(0.74,0.52,0.48),edge*0.35);c=mix(c,vec3(0.86,0.73,0.48),fat*0.6);c=mix(c,vec3(0.25,0.01,0.02),clot*0.5);diffuseColor.rgb=c;tH=-0.0007*edge+0.00012*fib+0.0004*fat;`,
+  bone:`float n1=fbm(P*120.0),pa=P.x*700.0,pore=smoothstep(0.78,0.9,vn(P*700.0))*fwF(pa);   // bone: ivory, yellowed in patches, tiny pits, smeared with blood
+    vec3 c=diffuseColor.rgb*(0.88+0.2*n1);c=mix(c,c*vec3(0.85,0.72,0.55),smoothstep(0.55,0.75,fbm(P*18.0)));c*=1.0-0.35*pore;c=mix(c,vec3(0.45,0.05,0.05),smoothstep(0.6,0.8,fbm(P*30.0+9.0))*0.55);
+    diffuseColor.rgb=c;tH=0.00025*n1-0.00015*pore;`,
+  organ:`float m=fbm(P*70.0),va=P.x*110.0,ves=(1.0-smoothstep(0.0,0.035,abs(fbm(P*28.0)-0.5)))*fwF(va);   // an organ: glossy, mottled, fine vessels under its skin
+    vec3 c=diffuseColor.rgb*(0.78+0.4*m);c=mix(c,c*vec3(0.55,0.25,0.35),ves*0.55);diffuseColor.rgb=c;tH=0.0004*m+0.0002*ves;`,
+  gut:`float m=fbm(P*60.0),ra=(P.y+fbm(P*18.0)*0.03)*520.0,ring=(1.0-smoothstep(0.0,0.2,abs(sin(ra))))*fwF(ra);   // the guts: pink, mottled, vessels round each coil
+    vec3 c=diffuseColor.rgb*(0.85+0.3*m);c=mix(c,vec3(0.5,0.05,0.08),ring*0.45);diffuseColor.rgb=c;tH=0.0005*m+0.00012*ring;`,
+  brain:`float w=fbm(P*35.0),ga=(P.x*170.0+P.y*120.0+P.z*150.0)+w*14.0,sul=(1.0-smoothstep(0.0,0.35,abs(sin(ga))))*fwF(ga);   // the brain: folds and the deep grooves between them, vessels over it
+    vec3 c=diffuseColor.rgb*(0.92+0.15*w);c=mix(c,c*vec3(0.55,0.3,0.32),sul*0.7);c=mix(c,vec3(0.5,0.06,0.08),(1.0-smoothstep(0.0,0.03,abs(fbm(P*22.0+3.0)-0.5)))*0.6);diffuseColor.rgb=c;tH=-0.0012*sul+0.0001*w;`,
+  vessel:`float m=fbm(P*90.0);diffuseColor.rgb*=0.9+0.18*m;tH=0.0001*m;`,
+  throat:`float a=P.y*650.0,r=smoothstep(-0.2,0.6,sin(a))*fwF(a),m=fbm(P*80.0);diffuseColor.rgb*=(0.82+0.18*r)*(0.9+0.15*m);tH=0.0004*r+0.0001*m;`};   // the windpipe: rings of cartilage
+const INNER_SPEC={muscle:[0x5a3030,70,0.3],bone:[0x444038,40,0.12],organ:[0x806060,110,0.4],gut:[0x806060,100,0.35],brain:[0x504040,60,0.25],vessel:[0x806060,120,0.4],throat:[0x604848,80,0.3]};
+function innerMat(t){const kind=t==='spine'||t==='ribs'||t==='skull'?'bone':INNER_LOOK[t]?t:'muscle',[sp,sh,rf]=INNER_SPEC[kind];   // each kind of tissue inside the body: its own wet, lit surface
+  const m=new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,specular:sp,shininess:sh});
+  m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTP;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTP=position;');
+    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+INNER_GLSL).replace('#include <color_fragment>','#include <color_fragment>\nfloat tH=0.0;{vec3 P=vTP;'+INNER_LOOK[kind]+'}\nif(!gl_FrontFacing)diffuseColor.rgb*=vec3(0.62,0.3,0.28);')   // cut open, the inside of each part shows darker and redder
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=inBump(-vViewPosition*1000.0,normal,tH*1000.0);')};
+  m.customProgramCacheKey=()=>'inner_'+kind;return WET.mat(m,rf)}
+function shoulderSocket(body,k,ax=null){(body.userData.sock||(body.userData.sock=[false,false]))[k]=true;body.updateWorldMatrix(true,false);const inv=body.matrixWorld.clone().invert(),sl=SHL(k);   // the arm's gone, but not the shoulder: the round top of the arm stays on, torn open underneath where the arm came away
+  let top=sl.clone(),dir=V(Math.sign(sl.x),-0.5,0.15).normalize(),R=0.065;if(ax){top=ax.a.clone().applyMatrix4(inv);dir=ax.b.clone().applyMatrix4(inv).sub(top).normalize();R=ax.R}
+  const cut=top.clone().addScaledVector(dir,SH_KEEP),sy=Math.min(1,(SH_KEEP+0.026)/(1.368*R));
+  if(ax&&ax.mat){const dome=new THREE.Mesh(new THREE.SphereGeometry(1,22,12,0,6.283,0,Math.PI*0.62),cloneMat(ax.mat));dome.scale.set(R,R*sy,R);dome.quaternion.setFromUnitVectors(V(0,1,0),dir.clone().negate());dome.position.copy(cut).addScaledVector(dir,-0.368*R*sy);dome.castShadow=true;body.add(dome)}   // the shoulder: the round top of the arm, still on the body
+  const g=stumpMesh(R*0.95,[],{tubes:false});g.position.copy(cut);g.quaternion.setFromUnitVectors(V(0,1,0),dir);body.add(g);   // its torn face, where the arm came away
+  const cup=new THREE.Mesh(new THREE.SphereGeometry(0.021,14,8,0,6.283,0,1.0),CART);cup.position.y=0.012;cup.rotation.x=Math.PI;g.add(cup);
+  const lab=new THREE.Mesh(new THREE.TorusGeometry(0.021,0.004,6,16),STUMP_MEAT);lab.rotation.x=Math.PI/2;lab.position.y=0.012;g.add(lab);   // the white cup the arm bone sat in, and the torn ring of gristle round it
+  for(let j=0;j<4;j++){const kd=['artery','vein','nerve','tendon'][j],c=kd==='artery'?0xa3141c:kd==='vein'?0x3e0a1a:kd==='nerve'?0xeadcab:0xe6dccb;rope({obj:body,lp:cut.clone().add(V((Math.random()-0.5)*R,(Math.random()-0.5)*R*0.6,(Math.random()-0.5)*R))},null,5,0.013+Math.random()*0.01,kd==='nerve'?0.0022:0.0032,c,{ttl:600,look:kd})}   // vessels and a nerve hanging out of it
+  return {cut,dir}}
+function ripArm(k,i,P0=null,seg='up'){if(P0&&P0.npc)NPC=P0.npc;const joint=JOINT[seg]||'shoulder',take=TAKE[joint];let A,src,body=null,sdir=V(0,1,0),stumpObj=null,AX=null;   // tear an arm off at a joint: that part stays in your hand, the stump pumps blood
   if(NPC.state==='alive'){const G=NPC.G,a=G.arms[k];G.root.updateMatrixWorld(true);const parts=take.map(n=>n==='hand'?a.hand:a[n]).filter(m=>m.visible);if(!parts.length)return null;
     const pv=(joint==='wrist'?a.hand:a.fo).getWorldPosition(V());A=newPiece(pv,'arm');for(const m of parts){copyInto(m,A.g);m.visible=false}body=G.body;
-    tornAt(k,joint);stumpObj=joint==='shoulder'?G.body:joint==='elbow'?a.up:a.fo;if(joint==='shoulder'){shoulderSocket(G.body,k);bleed(G.body,SHL(k),SHL(k).setY(0.3).normalize(),7,80);src=G.body.localToWorld(SHL(k))}
+    tornAt(k,joint);stumpObj=joint==='shoulder'?G.body:joint==='elbow'?a.up:a.fo;if(joint==='shoulder'){AX=armAxis(a.up);const S=shoulderSocket(G.body,k,AX);bleed(G.body,S.cut,S.dir,7,80);src=G.body.localToWorld(S.cut.clone())}
     else if(joint==='elbow'){bleed(a.up,V(0,1,0),V(0,1,0),6,60);limbStump(a.up,'elbow',false);src=a.up.localToWorld(V(0,1,0));sdir=a.up.localToWorld(V(0,1,0)).sub(a.up.position).normalize()}   // the end of the upper arm bone
     else{bleed(a.fo,V(0,1,0),V(0,1,0),5,45);limbStump(a.fo,'wrist',false);src=a.fo.localToWorld(V(0,1,0));sdir=src.clone().sub(a.fo.position).normalize()}   // the two forearm bones
     NPC.stun=0.8;voice('yelp')}
   else{const P=P0||NPC.P||PIECES.find(p=>p.big&&p.arms[k]);if(!P||!P.arms[k])return null;P.g.updateMatrixWorld(true);const ag=P.arms[k];body=P.body;if(P===NPC.P&&NPC.state!=='dead')tornAt(k,joint);
     const parts=ag.children.filter(c=>take.includes(c.userData.seg));if(!parts.length)return null;const pv=parts[0].getWorldPosition(V());A=newPiece(pv,'arm');for(const m of parts)copyInto(m,A.g);
-    if(joint==='shoulder'){stumpObj=P.body;ag.parent.remove(ag);P.arms[k]=null;shoulderSocket(P.body,k);bleed(P.body,SHL(k),SHL(k).setY(0.3).normalize(),6,80);src=P.body.localToWorld(SHL(k))}
+    if(joint==='shoulder'){stumpObj=P.body;AX=armAxis(ag.children.find(c=>c.userData.seg==='up'));ag.parent.remove(ag);P.arms[k]=null;const S=shoulderSocket(P.body,k,AX);bleed(P.body,S.cut,S.dir,6,80);src=P.body.localToWorld(S.cut.clone())}
     else{for(const m of parts)ag.remove(m);const end=ag.children.find(c=>c.userData.seg===(joint==='elbow'?'up':'fo'));if(end){stumpObj=end;end.updateMatrixWorld(true);src=end.localToWorld(V(0,1,0));sdir=src.clone().sub(end.getWorldPosition(V())).normalize();bleed(end,V(0,1,0),V(0,1,0),5,55);
       limbStump(end,joint,false)}else src=pv}}
   const first=A.g.children.find(c=>c.isMesh);   // the torn end of the part in your hand
-  if(joint==='shoulder')armStump(A);else if(first){first.updateMatrixWorld(true);limbStump(first,joint,true);danglers(A.g,A.g.worldToLocal(first.getWorldPosition(V())),joint==='wrist'?5:4,joint==='wrist')}
-  if(body&&first){const so=stumpObj||body,wa=src.clone(),wb=first.getWorldPosition(V()),big=joint==='shoulder',J=x=>V((Math.random()-0.5)*x,(Math.random()-0.5)*x,(Math.random()-0.5)*x);so.updateWorldMatrix(true,false);A.g.updateWorldMatrix(true,false);
+  if(joint==='shoulder'){armStump(A,AX);floppyArm(A)}else if(first){first.updateMatrixWorld(true);limbStump(first,joint,true);danglers(A.g,A.g.worldToLocal(first.getWorldPosition(V())),joint==='wrist'?5:4,joint==='wrist')}
+  if(body&&first){const so=stumpObj||body,wa=src.clone(),wb=A.cutW?A.cutW.clone():first.getWorldPosition(V()),big=joint==='shoulder',J=x=>V((Math.random()-0.5)*x,(Math.random()-0.5)*x,(Math.random()-0.5)*x);so.updateWorldMatrix(true,false);A.g.updateWorldMatrix(true,false);
     const la=so.worldToLocal(wa.clone()),lb=A.g.worldToLocal(wb.clone()),d0=wa.distanceTo(wb),TG=tearGroup(()=>(so.localToWorld(la.clone()).distanceTo(A.g.localToWorld(lb.clone()))-d0)/(big?0.24:0.2),[[0.06,0.36],[0.4,0.8],[0.9,0.95]]),og={grp:TG};   // the further you pull it, the further the tearing gets
     for(let j=0;j<(big?5:3);j++)tissueW(so,wa.clone().add(J(0.04)),A.g,wb.clone().add(J(0.03)),'flesh',og);   // between the stump and the part in your hand: everything that held them together, stretching as you pull it away
     for(let j=0;j<(big?3:2);j++)bundleW(so,wa.clone().add(J(big?0.05:0.03)),A.g,wb.clone().add(J(0.025)),3,0.012,og);tissueW(so,wa.clone().add(J(0.015)),A.g,wb.clone().add(J(0.012)),'artery',og);
@@ -3081,13 +3271,16 @@ function stageSplit(S2){const {P,A,B,n}=S2;if(S2.grp)S2.grp.tgt=Math.max(S2.grp.
   for(const [Q,s] of [[A,1],[B,-1]]){const R=new THREE.Matrix4().makeTranslation(hinge.x+nW.x*gap*s,hinge.y+nW.y*gap*s,hinge.z+nW.z*gap*s).multiply(new THREE.Matrix4().makeRotationAxis(axis,-th*s)).multiply(new THREE.Matrix4().makeTranslation(-hinge.x,-hinge.y,-hinge.z)).multiply(b.matrixWorld);
     Q.body.updateMatrix();R.multiply(Q.body.matrix.clone().invert()).decompose(Q.g.position,Q.g.quaternion,Q.g.scale);Q.g.updateMatrixWorld(true)}
   if(Math.random()<0.3){const y=CUT.bot+0.1+Math.random()*(CUT.neck-CUT.bot);spray(b.localToWorld(V(0,y,0.06)),V(0,-1,0),3,0.4,0.4,0.5)}}   // dripping out of the opening
+function gutBox(b){const inner=b.children.find(o=>o.userData.inner);if(!inner)return null;const bb=new THREE.Box3(),tb=new THREE.Box3(),M=new THREE.Matrix4();inner.updateMatrix();   // where the coils of gut sit in the belly, in the body's own frame
+  for(const m of inner.children)if(m.isMesh&&m.userData.tissue==='gut'){if(!m.geometry.boundingBox)m.geometry.computeBoundingBox();m.updateMatrix();tb.copy(m.geometry.boundingBox).applyMatrix4(M.multiplyMatrices(inner.matrix,m.matrix));bb.union(tb)}return bb.isEmpty()?null:bb}
+const gutAt=(GB,f,dflt)=>GB?[GB.min.y+(GB.max.y-GB.min.y)*f,(GB.min.z+GB.max.z)/2+(Math.random()-0.5)*(GB.max.z-GB.min.z)*0.4]:dflt;   // a spot in the coils, a fraction f of the way up
 function finishSplit(S2){if(!S2||S2.done)return;if(S2.P.npc)NPC=S2.P.npc;S2.done=true;if(S2.grp)S2.grp.tgt=1;if(MON.split===S2)MON.split=null;S2.t=1;stageSplit(S2);const {P,A,B,n}=S2;A.staged=B.staged=false;const b=P.body,hw=camPose().hw;b.updateWorldMatrix(true,false);   // apart: its insides fall out, blood all the way down the tear
   const nW=n.clone().transformDirection(b.matrixWorld),mid=(CUT.neck+CUT.bot)*0.5,cW=b.localToWorld(V(0,mid,0)),size=2*(0.27-mid),yb=CUT.bot+0.1,lp=(s,y,z=0.03)=>n.clone().multiplyScalar(0.012*s).add(V(0,y,z));
   const inner=b.children.find(o=>o.userData.inner),L=[];
   if(inner)for(const s of [1,-1]){const Q=newPiece(b.localToWorld(n.clone().multiplyScalar(0.05*s).add(V(0,mid+0.02,0.02))),'guts');Q.r=0.08;Q.big=false;Q.head=false;const g=new THREE.Group();Q.g.add(g);
     _m4.multiplyMatrices(Q.g.matrixWorld.clone().invert(),b.matrixWorld).decompose(g.position,g.quaternion,g.scale);g.updateMatrixWorld(true);for(const m of inner.children)if(m.userData.tissue==='organ')copyInto(m,g);
     g.traverse(o=>{if(o.isMesh)o.visible=true});Q.body=g;clipPlane(Q,g,n.clone().multiplyScalar(s),0,{organ:0.004},size,0.1,true);Q.vel.copy(nW).multiplyScalar(0.4*s).add(V(0,-0.4,0));Q.ang.set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).multiplyScalar(2);L.push(Q)}   // the organs drop out
-  for(const [Q,s] of [[A,1],[B,-1]]){const lq=L[s>0?0:1];if(lq)gut({obj:Q.body,lp:lp(s,yb+0.12,0.04)},{obj:lq.body,lp:lp(s,mid,0.03)},12,0xb8655f,{snap:2.6,el:true,pay:4});gut({obj:Q.body,lp:lp(s,yb+0.04,0.05)},null,26,0xcf8a7c,{unspool:7+Math.random()*5})}   // pulled out after the organs as they fall; a loop spills from each half
+  const GB=gutBox(b);for(const [Q,s] of [[A,1],[B,-1]]){const lq=L[s>0?0:1],g1=gutAt(GB,0.75,[yb+0.12,0.04]),g2=gutAt(GB,0.3,[yb+0.04,0.05]);if(lq)gut({obj:Q.body,lp:lp(s,g1[0],g1[1])},{obj:lq.body,lp:lp(s,mid,0.03)},12,0xb8655f,{snap:2.6,el:true,pay:4});gut({obj:Q.body,lp:lp(s,g2[0],g2[1])},null,26,0xcf8a7c,{unspool:7+Math.random()*5})}   // they come out of the coils in each half's belly   // pulled out after the organs as they fall; a loop spills from each half
   for(let j=0;j<6;j++){const y=yb+(0.2-yb)*j/5,w=b.localToWorld(V(0,y,0.05));spray(w,nW.clone().multiplyScalar(j%2?1:-1).add(V(0,0.6,0)).normalize(),55,3,1.2,1.2)}
   chunks(cW,30,2.6,1.2);goreSnd('crack');goreSnd('squelch');goreSnd('splat');
   const cur=NPC.P===P;scene.remove(P.g);PIECES.splice(PIECES.indexOf(P),1);if(cur)NPC.P=A;MON.tear=null;if(MON.tearP===P)MON.tearP=null;
@@ -3105,7 +3298,7 @@ function splitInHalf(P,i0,i1,staged=false){if(P&&P.npc)NPC=P.npc;if(!P)P=npcToPi
   for(const Q of ROPES)for(const end of [Q.a,Q.b])if(end&&end.obj===b)end.obj=n.dot(end.lp)>=0?A.body:B.body;
   A.pair=B;B.pair=A;{const S2={P,A,B,n,i0,i1,t:0,grp:tearGroup(null,[[0.04,0.42],[0.46,0.92],[1.0,1.07]])},TG=S2.grp;for(const k of [0,1])if(P.arms[k])P.arms[k].visible=false;b.visible=false;A.staged=B.staged=true;   // the halves sit together where the body was; they open from here
     const lp=(s,y,z=0.03)=>n.clone().multiplyScalar(0.012*s).add(V(0,y,z));
-    for(let j=0;j<3;j++){const y=yb+(yt-yb)*(0.1+0.22*j)+(Math.random()-0.5)*0.03;gut({obj:A.body,lp:lp(1,y)},{obj:B.body,lp:lp(-1,y)},14,[0xc4706a,0xb85c58,0xd08a80][j],{el:true,pay:3.5,snap:1.5+j*0.45,grp:TG,stg:3})}   // guts across the gap: short at first, pulled out as it opens, stretching thin, then tearing one by one
+    const GB=gutBox(b);for(let j=0;j<3;j++){const [y,z]=gutAt(GB,0.2+0.3*j,[yb+(yt-yb)*(0.1+0.22*j)+(Math.random()-0.5)*0.03,0.03]);gut({obj:A.body,lp:lp(1,y,z)},{obj:B.body,lp:lp(-1,y,z)},14,[0xc4706a,0xb85c58,0xd08a80][j],{el:true,pay:3.5,snap:1.5+j*0.45,grp:TG,stg:3})}   // guts across the gap: short at first, pulled out as it opens, stretching thin, then tearing one by one
     const X=(kind,y,z,o={})=>tissue(A.body,lp(1,y,z).addScaledVector(n,-0.008),B.body,lp(-1,y,z).addScaledVector(n,0.008),kind,Object.assign({grp:TG},o)),Y=(a,b)=>a+Math.random()*(b-a),hy=CUT.head+0.08;   // and everything else that held the two sides together:
     for(let j=0;j<4;j++)X('tendon',yb+0.02+(yt-yb)*j/3,0.035,{lenK:1.4});   // the white line down the middle of the belly
     for(let j=0;j<5;j++){const y=yb+(yt-yb)*j/4;bundle(A.body,lp(1,y,0.015).addScaledVector(n,-0.008),B.body,lp(-1,y,0.015).addScaledVector(n,0.008),3,0.014,{grp:TG})}
@@ -3137,7 +3330,7 @@ function hurt(d){if(NPC.state!=='dead')NPC.hp=Math.max(1,NPC.hp-d)}   // every m
 function holeGore(b,hs,r,dir,sp,big=false){const w=hs.wp,out=hs.wn;   // a fresh hole: a spurt, bits of flesh flying, torn tissue hanging out, and it keeps bleeding
   spray(w,out.clone().multiplyScalar(0.75).addScaledVector(dir,-0.25).normalize(),16+sp*5|0,1.1+sp*0.35,0.8,0.85);chunks(w,big?10:3,1+sp*0.25,0.7);bleed(b,hs.lp,hs.ln,big?6:3.5,big?70:32);
   const [t1,t2]=planeBasis(hs.ln);for(let j=0;j<(big?3:1);j++){const a=Math.random()*6.28,lp=hs.lp.clone().addScaledVector(t1,Math.cos(a)*r*0.75).addScaledVector(t2,Math.sin(a)*r*0.75);
-    rope({obj:b,lp},null,4,0.012+Math.random()*0.01,0.0026+Math.random()*0.0022,Math.random()<0.55?0xa3161c:0xd9c3ae,{ttl:40})}}
+    {const red=Math.random()<0.55;rope({obj:b,lp},null,4,0.012+Math.random()*0.01,0.0026+Math.random()*0.0022,red?0xa3161c:0xd9c3ae,{ttl:40,look:red?'artery':'tendon'})}}}
 function punchHole(b,pt,r,dir,sp,big=false){const hs=surfaceHit(b,pt);if(!hs){wound(b,pt);return null}addHole(b,hs.lp,r,hs.ln);holeGore(b,hs,r,dir,sp,big);return hs}   // the skin bursts and what's under it caves in
 function punch(zone,pt,dir,sp){const live=NPC.state==='alive';if(!live&&!NPC.P)return;   // a hard hit: it bursts the skin and caves in what's under it; enough of them and it dies
   const b=live?NPC.G.body:NPC.P.body,head=zone==='head',r=Math.min(0.075,0.03+Math.max(0,sp-2)*0.009)*(head?0.8:1);punchHole(b,pt,r,dir,sp);
@@ -3208,7 +3401,7 @@ function stepMonster(dt){stepAutoSplit(dt);
   for(let k=MON.queue.length-1;k>=0;k--){const q=MON.queue[k];if((q.t-=dt)<=0){MON.queue.splice(k,1);q.fn()}}
   NPC=pickFocus();if(MON.on&&!spect&&(S.mode==='vr'||VIEW.mode!=='ghost'))vrMoves(dt,hw);   // on a computer too: Q and E grab
   {const cp=camera.getWorldPosition(_t1),near=NPCS.filter(N=>N.G&&N.state!=='dead').sort((a,b)=>a.pos.distanceToSquared(cp)-b.pos.distanceToSquared(cp));for(const N of NPCS)N.furOK=near.indexOf(N)>=0&&near.indexOf(N)<2}
-  for(const N of NPCS.slice()){NPC=N;stepNPC(dt)}NPC=pickFocus();stepPieces(dt);stepVanish(dt);stepRagdoll(dt);updateClips();stepEmit(dt);stepBlood(dt);stepChunks(dt);stepRopes(dt);
+  for(const N of NPCS.slice()){NPC=N;stepNPC(dt)}NPC=pickFocus();stepPieces(dt);stepVanish(dt);stepRagdoll(dt);stepSwing(dt);updateClips();stepEmit(dt);stepBlood(dt);stepChunks(dt);stepRopes(dt);
   if(sbT>0){sbT-=dt;screenBlood.visible=true;screenBlood.material.opacity=Math.min(1,sbT/3);if(sbT<=0)clearView()}else screenBlood.visible=false}   // it fades away slowly
 function partHold(i,H){MON.hold[i]=H;const o=MON.hold[1-i];if(!(o&&o.P===H.P)&&!H.P.held)H.P.held={i,lp:H.lp.clone()}}   // a hand on part of a body (its head or an arm)
 function vrMoves(dt,hw){const grip=[gripOn(0),gripOn(1)],pos=[MON.hp[0],MON.hp[1]];
@@ -3605,10 +3798,10 @@ const SKEL=(()=>{
   drawSign();
   // ---------- the insides for the NPC: the same bones, muscles, organs, guts and vessels, sitting inside its body (not the arms, which move)
   function makeInner(){const T={spine:'spine',trunk:'ribs',girdle:'bone',pelvis:'bone',skull:'skull',brain:'brain',throat:'throat',organs:'organ',lungs:'organ',muscBody:'muscle',gut:'gut',vessel:'vessel'};
-    const im=mat.clone();im.side=THREE.DoubleSide;im.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nif(!gl_FrontFacing)diffuseColor.rgb*=vec3(0.62,0.3,0.28);')};im.customProgramCacheKey=()=>'innercut';   // cut open, the inside of each part shows darker and redder
+    const IM={},im=t=>IM[t]||(IM[t]=innerMat(t));   // each kind of tissue its own surface
     const g=new THREE.Group();g.position.set(0,-NH,0);g.visible=false;g.userData.inner=true;
     for(const m of group.children){if(!m.isMesh)continue;const part=m.userData.part;if(!T[part])continue;if(m.geometry.boundingSphere==null)m.geometry.computeBoundingSphere();if(part==='vessel'&&Math.abs(m.geometry.boundingSphere.center.x)>0.12)continue;   // arm vessels move with the arms: left out
-      const c=new THREE.Mesh(m.geometry,im);c.userData.tissue=T[part];c.castShadow=false;g.add(c)}
+      const c=new THREE.Mesh(m.geometry,im(T[part]));c.userData.tissue=T[part];c.castShadow=false;g.add(c)}
     INNER=g;if(NPC.G&&!NPC.G.inner){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}if(!me.inner){me.inner=INNER.clone();me.body.add(me.inner)}}
   // ---------- mould each group, then colour it: base bone colours, darker in the cracks and hollows, a little blotchy, with skull seams
   const group=new THREE.Group();group.userData.noPx=true;group.position.set(SK_POS.x,STAND,SK_POS.z);group.rotation.y=SK_YAW;group.scale.setScalar(3);scene.add(group);
@@ -3963,7 +4156,7 @@ renderer.setAnimationLoop((t,frame)=>{
   if(playing)DOORS.cross();DOORS.step(dt);rig.updateMatrixWorld(true);drawHands();pcFrame();
   const cw=camera.getWorldPosition(_cp);sky.position.copy(cw);pickArea(cw);hullsNearEyes(cw);LAB.step(dt,cw);OUT_T.value+=dt;rimLights();
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
-  DOORS.render();renderer.render(scene,camera);
+  WET.step(camera.getWorldPosition(_wetP),[rig,me.root]);DOORS.render();renderer.render(scene,camera);
 });
 {const B=document.querySelector('meta[name=grulla-build]')?.content;   // a newer copy on the site: out of VR it reloads at once; in VR it tells you, and updates when you leave
   const check=async()=>{if(!B||location.hostname!=='grullavr.github.io'||window.__newBuild)return;try{const r=await fetch(location.pathname+'?build='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-1023'}}),t=(await r.text()).slice(0,4000),m=t.match(/name="grulla-build" content="([^"]+)"/);
