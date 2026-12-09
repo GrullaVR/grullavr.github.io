@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-09i">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-09k">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -241,7 +241,7 @@ camera.rotation.order='YXZ';
 const rig=new THREE.Group();rig.add(camera);scene.add(rig);
 // ---- wet things mirror the room: blood, guts and anything soaked in it show the lamps, the walls and the sky in their shine, strongest where you see them edge-on.
 //      A small picture of everything round your head is kept up to date, one side of it every few frames (so it never costs a whole frame)
-const WET=(()=>{const rt=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType,generateMipmaps:false}),cc=new THREE.CubeCamera(0.05,30,rt),EVERY=8;let f=0,face=0,ready=false;
+const WET=(()=>{const rt=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType,generateMipmaps:false}),cc=new THREE.CubeCamera(0.05,15,rt),EVERY=20;let f=0,face=0,ready=false;
   const CH=THREE.ShaderChunk.envmap_fragment,FCH=CH.split('specularStrength * reflectivity').join('specularStrength * reflectivity * wetF'),ok=FCH!==CH;
   function mat(m,k){m.envMap=rt.texture;m.combine=THREE.AddOperation;m.reflectivity=k;const o=m.onBeforeCompile,pk=m.customProgramCacheKey;   // a material made wet: it adds what it mirrors to its colour
     if(ok){m.onBeforeCompile=function(sh,r){if(o)o.call(this,sh,r);sh.fragmentShader=sh.fragmentShader.replace('#include <envmap_fragment>','float wetF=0.15+0.85*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),4.0);\n'+FCH)};m.customProgramCacheKey=function(){return (pk?pk.call(this):'')+'|wet'}}
@@ -373,14 +373,15 @@ const crackTex=(()=>{const cv=document.createElement('canvas');cv.width=cv.heigh
   for(let k=0;k<8;k++){let x=r()*256,y=r()*256,a=r()*6.28;g.lineWidth=2+r()*3;g.beginPath();g.moveTo(x,y);for(let j=0;j<6;j++){a+=(r()-0.5)*1.5;const L=14+r()*26;x+=Math.cos(a)*L;y+=Math.sin(a)*L;g.lineTo(x,y)}g.stroke()}
   const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;return t})();
 
-/* ---------- The lobby: 60 x 60 m ---------- */
+/* ---------- The lobby: 30 x 30 m, the white start pad in its middle with the door from the lab standing on it ---------- */
 const OUTZ=-1500;   // the outdoor lobby and the difficulty chart sit this far north of the lab (and the hotel as far east), so no area can be seen from another
 const LAB_AREA=area('lab',0,100),LAB_CP=cpAt('Lab',V(0,0.02,111),0,V(-12,0,84),V(12,3.8,116));   // you start in the lab
-const LOBBY=area('lobby',0,28+OUTZ);
-cpAt('Start',V(0,0.12,30+OUTZ),0,V(-3,0,27+OUTZ),V(3,1.6,33+OUTZ));
-addBox(0,-0.5,28+OUTZ,60,1,60,C.ground);
-for(const [x,z,sx,sz] of [[-17.5,-1.7,25,0.6],[17.5,-1.7,25,0.6],[0,57.7,60,0.6],[-29.7,28,0.6,60],[29.7,28,0.6,60]])blk(x,z+OUTZ,sx,1.6,sz,C.white);   // boundary walls; the gap north is where the chart leaves
-blk(0,30+OUTZ,6,0.12,6,C.white);                                   // start pad
+const LOB={x:15,z0:-1.7,z1:28.3,zc:13.3};   // the lobby's edges: x from -15 to 15, z from the way out (z0) to the back wall (z1); zc its middle
+const LOBBY=area('lobby',0,LOB.zc+OUTZ);
+cpAt('Start',V(0,0.12,LOB.zc-1+OUTZ),0,V(-3,0,LOB.zc-3+OUTZ),V(3,1.6,LOB.zc+3+OUTZ));   // you start on the pad, just in front of the door, facing the way out
+addBox(0,-0.5,LOB.zc+OUTZ,2*LOB.x,1,LOB.z1-LOB.z0,C.ground);
+for(const [x,z,sx,sz] of [[-10,LOB.z0,10,0.6],[10,LOB.z0,10,0.6],[0,LOB.z1,2*LOB.x,0.6],[-LOB.x+0.3,LOB.zc,0.6,LOB.z1-LOB.z0],[LOB.x-0.3,LOB.zc,0.6,LOB.z1-LOB.z0]])blk(x,z+OUTZ,sx,1.6,sz,C.white);   // boundary walls; the gap in the near wall is where the chart leaves
+blk(0,LOB.zc+OUTZ,6,0.12,6,C.white);                                   // start pad, in the middle
 txt3d(LOBBY.txt,'DIFFICULTY CHART',V(10.6,1.6,-1.7+OUTZ),V(0,0,1),0.7,0xffffff,0x1d2a36);   // standing on the wall beside the way out
 const PC={x:1.2,z:115.32,top:0.46,f:[0,1],r:[-1,0]};          // the computer: in the lab, on a table by the south wall beside the mirror. top: the table top. f: the way you face it, r: your right
 const pcW=(u,v)=>[PC.x+PC.f[0]*u+PC.r[0]*v,PC.z+PC.f[1]*u+PC.r[1]*v],pcL=(x,z)=>{const dx=x-PC.x,dz=z-PC.z;return [dx*PC.f[0]+dz*PC.f[1],dx*PC.r[0]+dz*PC.r[1]]},PC_RY=Math.atan2(-PC.f[1],PC.f[0]);   // its own frame: u away from you, v to your right
@@ -947,8 +948,8 @@ for(let i=0;i<2;i++){const grip=renderer.xr.getControllerGrip(i);rig.add(grip);
 
 await window.__LY?.(0.42);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- Collision: swept spheres against boxes ---------- */
-function pushOut(p,r,nAcc,stand=0){let hit=false;   // stand: cosine of the steepest slope you can rest on without sliding
-  for(let it=0;it<4;it++){let any=false;const list=near(p),nl=list.length,nn=nl+MOVERS.length;
+function pushOut(p,r,nAcc,stand=0,its=4){let hit=false;   // stand: cosine of the steepest slope you can rest on without sliding
+  for(let it=0;it<its;it++){let any=false;const list=near(p),nl=list.length,nn=nl+MOVERS.length;
     for(let k=0;k<nn;k++){const b=k<nl?list[k]:MOVERS[k-nl];if(b.off)continue;
       if(p.x<b.min.x-r||p.x>b.max.x+r||p.y<b.min.y-r||p.y>b.max.y+r||p.z<b.min.z-r||p.z>b.max.z+r)continue;
       const ox=p.x-b.c.x,oz=p.z-b.c.z,lx=ox*b.cs-oz*b.sn,ly=p.y-b.c.y,lz=ox*b.sn+oz*b.cs;   // into the box's own directions
@@ -2045,7 +2046,7 @@ const DOORS=(()=>{
   // ---------- the doors there are. The hallway's doorways, down its left side then its right; the first on the left goes to the difficulty chart's lobby (and back),
   //            the rest are boarded up for now
   const SLOTS=[];for(const [x,yaw] of [[DOOR.HX[1]+D,-Math.PI/2],[DOOR.HX[0]-D,Math.PI/2]])for(const z of DOOR.Z)SLOTS.push([x,z,yaw]);
-  const A=end(...SLOTS[0],'lab',LAB_AREA,LAB_CP,'lab'),B=end(0,38.5+OUTZ,Math.PI,false,LOBBY,START_CP,'chart');link(A,B);PAIRS.push({a:A,b:B});LIVE.push(A,B);
+  const A=end(...SLOTS[0],'lab',LAB_AREA,LAB_CP,'lab'),B=end(0,LOB.zc+1.6+OUTZ,Math.PI,false,LOBBY,START_CP,'chart');link(A,B);PAIRS.push({a:A,b:B});LIVE.push(A,B);
   const EXIT=[V(-5.2,0,LAB.Z1),V(-2.8,0,LAB.Z1),V(-2.8,2.6,LAB.Z1),V(-5.2,2.6,LAB.Z1)];
   A.seen=p=>!LAB.inside(p)?null:p.z>=LAB.Z1+0.2?NOAP:[EXIT];   // from the hallway; or from the lab, through its exit
   B.seen=p=>LAB.inside(p)||HOTEL.inside(p)?null:NOAP;
@@ -2281,7 +2282,7 @@ const NH=-CUT.bot+0.02;                                       // the head's heig
 const NB=BASE.body||{sx:0.2,sy:-0.15,z:-0.03};const SHL=k=>V((k?-1:1)*(NB.sx??0.2),NB.sy??-0.15,NB.z??-0.03);   // a shoulder, in the body's own frame
 
 // ---- blood: drops that fly and stick where they land, stains, pools, chunks, stumps that keep bleeding, blood on your view
-const TEAR=(()=>{const g=new THREE.SphereGeometry(1,14,10),p=g.attributes.position;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(y<0){const t=-y,k=1-0.55*t*t;y=-t*(1+0.9*t);x*=k;z*=k}p.setXYZ(i,x,y,z)}g.computeVertexNormals();return g})();   // a drop: round at the front, a tail behind
+const TEAR=(()=>{const g=new THREE.SphereGeometry(1,9,7),p=g.attributes.position;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(y<0){const t=-y,k=1-0.55*t*t;y=-t*(1+0.9*t);x*=k;z*=k}p.setXYZ(i,x,y,z)}g.computeVertexNormals();return g})();   // a drop: round at the front, a tail behind
 const BLN=2400,bld=new THREE.InstancedMesh(TEAR,WET.mat(new THREE.MeshPhongMaterial({color:0xffffff,specular:0x7a3030,shininess:140}),0.35),BLN);   // smooth, wet drops
 bld.frustumCulled=false;bld.instanceMatrix.setUsage(THREE.DynamicDrawUsage);bld.count=0;scene.add(bld);
 const bA=new Uint8Array(BLN),bP=new Float32Array(BLN*3),bV=new Float32Array(BLN*3),bL=new Float32Array(BLN),bS=new Float32Array(BLN);let bI=0;
@@ -2346,7 +2347,7 @@ const _bx=V(),_by=V(),_bm=new THREE.Matrix4();
 const FLOORD=new Map();   // how much blood has landed where on the floor: enough and it becomes a pool
 function floorUnder(p,up=0.12,down=0.15){let best=null,by=-1e9;for(const b of near(p)){if(b.off||b.mover)continue;const ox=p.x-b.c.x,oz=p.z-b.c.z,lx=ox*b.cs-oz*b.sn,lz=ox*b.sn+oz*b.cs;if(Math.abs(lx)>b.e.x||Math.abs(lz)>b.e.z)continue;   // the highest solid top right under a point: the floor, or what's standing on it (the cell's floor is raised)
   const top=b.c.y+b.e.y;if(top<=p.y+up&&top>=p.y-down&&top>by){by=top;best=b}}return best}
-const _sb=V(),_sn=V();function stainBox(p,n){if(n.y>0.85){const b=floorUnder(p),lobby=p.y<0.04&&Math.abs(p.x)<29.6&&p.z>-1.4+OUTZ&&p.z<57.4+OUTZ;return lobby&&(!b||b.c.y+b.e.y<0.01)?PAINT.GROUND:b}   // which floor or wall it's on, if it can be painted
+const _sb=V(),_sn=V();function stainBox(p,n){if(n.y>0.85){const b=floorUnder(p),lobby=p.y<0.04&&Math.abs(p.x)<LOB.x-0.4&&p.z>LOB.z0+0.3+OUTZ&&p.z<LOB.z1-0.3+OUTZ;return lobby&&(!b||b.c.y+b.e.y<0.01)?PAINT.GROUND:b}   // which floor or wall it's on, if it can be painted
   _sb.copy(p).addScaledVector(n,0.006);_sn.set(0,0,0);HIT=null;if(pushOut(_sb,0.012,_sn,0)&&HIT&&!HIT.mover)return HIT;return null}
 function stain(p,n,s,grow=0,o={}){const box=stainBox(p,n);if(box){const art=o.art??Math.random()<0.5;   // painted in, like the blood from a split
     if(grow){const pp=POOLS.filter(q=>q.box);if(pp.length>150)POOLS.splice(POOLS.indexOf(pp[0]),1);POOLS.push({i:-1,box,p:p.clone(),n:n.clone(),s:0.04,ps:0,max:s*1.25,rate:grow,art});return POOLS[POOLS.length-1]}   // a pool: painted bigger and bigger as it spreads (below)
@@ -2382,12 +2383,12 @@ function stepMist(dt){let any=false;const dr=Math.exp(-dt*4.5);for(let i=0;i<MSN
   mV[i*3]*=dr;mV[i*3+1]=mV[i*3+1]*dr-3.5*dt;mV[i*3+2]*=dr;mP[i*3]+=mV[i*3]*dt;mP[i*3+1]+=mV[i*3+1]*dt;mP[i*3+2]+=mV[i*3+2]*dt;if(mP[i*3+1]<0.002){mL[i]=0;mP[i*3+1]=-1e4}}if(any)mistGeo.attributes.position.needsUpdate=true;mistPts.visible=any}
 // ---- blood painting: walls and floors get blood painted right into them. Each surface it touches gets its own canvas,
 // splats of many shapes are painted in different reds, heavy blood runs down walls in streaks, and old blood slowly dries brown
-const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[];let clock=0,dryT=0;
+const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[],SPQ=[];let clock=0,dryT=0,dryI=0,spBudget=16;
   const AX=['x','y','z'],AV=[V(1,0,0),V(0,1,0),V(0,0,1)];
   const stamps=(()=>{const src=BATLAS.map.image,tints=[[160,10,16],[105,3,8],[128,14,10]],out=[];   // the 16 blood shapes in 3 reds: bright from arteries, dark from veins, and between
     for(const t of tints){const row=[];for(let k=0;k<16;k++){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');const sx=(k%4)*256,sy=Math.floor(k/4)*256;
       g.drawImage(src,sx,sy,256,256,0,0,128,128);g.globalCompositeOperation='multiply';g.fillStyle=`rgb(${t[0]},${t[1]},${t[2]})`;g.fillRect(0,0,128,128);g.globalCompositeOperation='destination-in';g.drawImage(src,sx,sy,256,256,0,0,128,128);row.push(c)}out.push(row)}return out})();
-  const GROUND={min:V(-29.6,-1,-1.4+OUTZ),max:V(29.6,0,57.4+OUTZ),ground:true};
+  const GROUND={min:V(-LOB.x+0.4,-1,LOB.z0+0.3+OUTZ),max:V(LOB.x-0.4,0,LOB.z1-0.3+OUTZ),ground:true};
   function face(box,n){const a=Math.abs(n.x)>Math.abs(n.y)?(Math.abs(n.x)>Math.abs(n.z)?0:2):(Math.abs(n.y)>Math.abs(n.z)?1:2),sg=n.getComponent(a)>0?1:-1,ua=a===1?0:a===0?2:0,va=a===1?2:1;   // which side of which box
     return {box,a,sg,ua,va,c:sg>0?box.max.getComponent(a):box.min.getComponent(a)}}
   function tile(F,iu,iv){const key=F.a+'|'+F.sg+'|'+F.c.toFixed(3)+'|'+F.box.min.getComponent(F.ua).toFixed(2)+'|'+F.box.min.getComponent(F.va).toFixed(2)+'|'+iu+'|'+iv;let T=tiles.get(key);if(T)return T;
@@ -2400,7 +2401,8 @@ const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[];let clock=0,
     m.matrix.makeBasis(X,Y,Z).setPosition(ctr);m.renderOrder=1;scene.add(m);
     T={F,u0,v0,w,h,W,H,sx,cv,g:cv.getContext('2d'),tex,mat,m,dirty:false,up:0,last:-1e9,wall:F.a!==1};tiles.set(key,T);list.push(T);return T}
   const cx=(T,u)=>T.sx>0?(u-T.u0)/T.w*T.W:(T.u0+T.w-u)/T.w*T.W,cy=(T,v)=>(1-(v-T.v0)/T.h)*T.H;
-  function splat(box,p,n,size,kind,dir,stretch,art,alpha=1){const F=face(box,n),u=p.getComponent(F.ua),v=p.getComponent(F.va),r=size*stretch*0.6;   // paint one splat into every canvas it touches
+  function splat(...a){if(spBudget>0){spBudget--;splat0(...a)}else if(SPQ.length<400)SPQ.push([a[0],a[1].clone(),a[2].clone(),a[3],a[4],a[5]?a[5].clone():a[5],a[6],a[7],a[8]])}   // a lot of blood at once is painted over a few frames
+  function splat0(box,p,n,size,kind,dir,stretch,art,alpha=1){const F=face(box,n),u=p.getComponent(F.ua),v=p.getComponent(F.va),r=size*stretch*0.6;   // paint one splat into every canvas it touches
     const ang=dir?Math.atan2(-dir.getComponent(F.va),dir.getComponent(F.ua)):Math.random()*6.283,cells=kind==='dir'?[4,5,6,7]:kind==='spat'?[8,9]:kind==='smear'?[10,11]:kind==='pool'?[12,13,14,15]:[0,1,2,3],cell=cells[Math.floor(Math.random()*cells.length)],tint=art?(Math.random()<0.7?0:2):(Math.random()<0.7?1:2),img=stamps[tint][cell];
     for(let iu=Math.floor((u-r)/TS);iu<=Math.floor((u+r)/TS);iu++)for(let iv=Math.floor((v-r)/TS);iv<=Math.floor((v+r)/TS);iv++){const T=tile(F,iu,iv);if(!T)continue;
       const g=T.g,x=cx(T,u),y=cy(T,v),S=size*PX,a=T.sx>0?ang:Math.PI-ang;g.save();g.translate(x,y);g.rotate(a);g.globalAlpha=alpha*(0.75+Math.random()*0.25);g.drawImage(img,-S*stretch/2,-S/2,S*stretch,S);g.restore();T.dirty=true;T.last=clock}
@@ -2415,19 +2417,20 @@ const PAINT=(()=>{const PX=128,TS=4,tiles=new Map(),RUNS=[],list=[];let clock=0,
   function step(dt){clock+=dt;dryT+=dt;
     for(let k=RUNS.length-1;k>=0;k--){const R=RUNS[k],d=Math.min(R.max-R.len,R.sp*dt*(1-0.65*R.len/R.max)+0.02);if(d<=0.03||R.y+R.len>R.T.H){if(R.len>2){const g=R.T.g;g.fillStyle=R.tint?'rgba(92,2,8,0.95)':'rgba(130,8,14,0.95)';g.beginPath();g.ellipse(R.x,R.y+R.len,R.w*0.75,R.w,0,0,6.283);g.fill();R.T.dirty=true}RUNS.splice(k,1);continue}   // a bead of blood where it stops
       const g=R.T.g,t=R.len/R.max,w=R.w*(1-0.45*t)*(0.85+0.3*Math.sin((R.y+R.len)*0.21+R.x)),x=R.x+Math.sin((R.y+R.len)*0.06+R.w*3)*1.4;g.fillStyle=R.tint?'rgba(92,2,8,0.9)':'rgba(130,8,14,0.9)';g.fillRect(x-w/2,R.y+R.len,w,d+0.6);R.len+=d;R.T.dirty=true;R.T.last=clock}
-    const dry=dryT>2.5;if(dry)dryT=0;
-    for(const T of list){if(dry&&clock-T.last<150){const g=T.g;g.save();g.globalCompositeOperation='source-atop';g.fillStyle='rgba(52,22,12,0.05)';g.fillRect(0,0,T.W,T.H);g.restore();T.dirty=true}   // old blood browns as it dries; fresh blood on top stays red
+    if(list.length){dryI=(dryI+1)%list.length}const dT=list[dryI];let ups=0;   // old blood browns a tile at a time, not all at once
+    for(const T of list){if(T===dT&&clock-T.last<150&&clock-(T.dry||0)>4){T.dry=clock;const g=T.g;g.save();g.globalCompositeOperation='source-atop';g.fillStyle='rgba(52,22,12,0.05)';g.fillRect(0,0,T.W,T.H);g.restore();T.dirty=true}   // old blood browns as it dries; fresh blood on top stays red
       const wet=Math.exp(-(clock-T.last)/50);T.mat.shininess=20+90*wet;T.mat.specular.setRGB(0.08+0.27*wet,0.04+0.12*wet,0.04+0.12*wet);
-      if(T.dirty&&clock-T.up>0.1){T.tex.needsUpdate=true;T.dirty=false;T.up=clock}}}
+      if(T.dirty&&ups<2&&clock-T.up>0.2){T.tex.needsUpdate=true;T.dirty=false;T.up=clock;ups++}}   // at most two pictures sent to the graphics card a frame
+    spBudget=16;while(SPQ.length&&spBudget>0){spBudget--;splat0(...SPQ.shift())}}   // splats that had to wait their turn
   function clear(){for(const T of list){scene.remove(T.m);T.tex.dispose();T.mat.dispose();T.m.geometry.dispose()}list.length=0;tiles.clear();RUNS.length=0}
   return {splat,drag,step,GROUND,clear,tiles,list}})();
 let bTick=0;
-function stepBlood(dt){bTick++;let any=false;camera.getWorldPosition(_bc);for(let h=0;h<2;h++)me.arms[h].hand.getWorldPosition(_bh[h]);
+const _bq=new THREE.Vector3();function stepBlood(dt){bTick++;let any=false;camera.getWorldPosition(_bc);for(let h=0;h<2;h++)me.arms[h].hand.getWorldPosition(_bh[h]);
   for(let i=0;i<BLN;i++){if(bL[i]<=0)continue;any=true;bL[i]-=dt;bV[i*3+1]-=9.8*dt;bP[i*3]+=bV[i*3]*dt;bP[i*3+1]+=bV[i*3+1]*dt;bP[i*3+2]+=bV[i*3+2]*dt;_p4.set(bP[i*3],bP[i*3+1],bP[i*3+2]);
     for(let h=0;h<2;h++)if(_p4.distanceToSquared(_bh[h])<0.0064){handSplat(h,_p4,bS[i]);bL[i]=-1;break}if(bL[i]<0){bL[i]=0;bld.setMatrixAt(i,Z0);continue}   // on your hands
-    let hit=false,onGround=false,gBox=PAINT.GROUND;if(_p4.y<0.004&&(Math.abs(_p4.x)<29.6&&_p4.z>-1.4+OUTZ&&_p4.z<57.4+OUTZ||LAB.inside(_p4)&&(gBox=floorUnder(_p4)||LAB.floor))){_p4.y=0;_n4.set(0,1,0);hit=true;onGround=true}   // the lobby floor: no need to ask the walls
-    else{const vx=bV[i*3],vy=bV[i*3+1],vz=bV[i*3+2],spd=Math.sqrt(vx*vx+vy*vy+vz*vz),ns=spd>2?Math.min(6,Math.ceil(spd*dt/0.06)):((i+bTick)%2===0?1:0);   // fast drops check along their whole path, so they can't fly through a thin wall
-      for(let k=1;k<=ns&&!hit;k++){const f=1-k/ns,q=_p4.clone().set(_p4.x-vx*dt*f,_p4.y-vy*dt*f,_p4.z-vz*dt*f);_n4.set(0,0,0);HIT=null;if(pushOut(q,0.012,_n4,0)&&_n4.lengthSq()>0){_n4.normalize();_p4.copy(q);hit=true}}}
+    let hit=false,onGround=false,gBox=PAINT.GROUND;if(_p4.y<0.004&&(Math.abs(_p4.x)<LOB.x-0.4&&_p4.z>LOB.z0+0.3+OUTZ&&_p4.z<LOB.z1-0.3+OUTZ||LAB.inside(_p4)&&(gBox=floorUnder(_p4)||LAB.floor))){_p4.y=0;_n4.set(0,1,0);hit=true;onGround=true}   // the lobby floor: no need to ask the walls
+    else{const vx=bV[i*3],vy=bV[i*3+1],vz=bV[i*3+2],spd=Math.sqrt(vx*vx+vy*vy+vz*vz),ns=spd>2?Math.min(4,Math.ceil(spd*dt/0.08)):((i+bTick)%2===0?1:0);   // fast drops check along their whole path, so they can't fly through a thin wall
+      for(let k=1;k<=ns&&!hit;k++){const f=1-k/ns,q=_bq.set(_p4.x-vx*dt*f,_p4.y-vy*dt*f,_p4.z-vz*dt*f);_n4.set(0,0,0);HIT=null;if(pushOut(q,0.012,_n4,0,1)&&_n4.lengthSq()>0){_n4.normalize();_p4.copy(q);hit=true}}}
     if(hit||bL[i]<=0){if(hit){const vx=bV[i*3],vy=bV[i*3+1],vz=bV[i*3+2],vn=-(vx*_n4.x+vy*_n4.y+vz*_n4.z),vt=Math.sqrt(Math.max(0,vx*vx+vy*vy+vz*vz-vn*vn)),sz=bS[i],art=!!bA[i];   // what it leaves depends on how it hit
         const box=onGround?gBox:(HIT&&!HIT.mover?HIT:null),mark=(sz2,o)=>box?PAINT.splat(box,_p4,_n4,sz2,o.kind,o.dir||null,o.stretch||1,art,o.a||1):stain(_p4,_n4,sz2,0,Object.assign({art},o));   // painted into the wall or floor it hit
         if(!(_n4.y>0.9&&floorBlood(_p4,sz*sz*40))||Math.random()<0.4){
@@ -2447,10 +2450,10 @@ function chunks(p,n,speed,size=1){for(let k=0;k<n;k++){const c=CK[ckI];ckI=(ckI+
   c.r.set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).multiplyScalar(14);c.q.identity();c.s=(0.03+Math.random()*0.05)*size;c.t=25}}
 function stepChunks(dt){let any=false;for(let i=0;i<CKN;i++){const c=CK[i];if(c.t<=0)continue;any=true;c.t-=dt;
   if(c.v.lengthSq()>0.0004||c.p.y>c.s/2+0.01){c.v.y-=9.8*dt;c.p.addScaledVector(c.v,dt);const a=c.r.length()*dt;if(a>1e-5)c.q.premultiply(_q4.setFromAxisAngle(_n4.copy(c.r).normalize(),a));
-    _n4.set(0,0,0);if(pushOut(c.p,c.s*0.5,_n4,0)&&_n4.lengthSq()>0){_n4.normalize();const vn=c.v.dot(_n4);if(vn<0){if(vn<-2.5){const pp=c.p.clone().addScaledVector(_n4,-c.s*0.5),bx=pp.y<0.03?(LAB.inside(pp)?LAB.floor:PAINT.GROUND):(HIT&&!HIT.mover?HIT:null),kd=Math.hypot(c.v.x,c.v.z)>1.5?'smear':'round';if(bx)PAINT.splat(bx,pp,_n4,0.08+Math.random()*0.1,kd,c.v.clone(),1.6,false);else stain(pp,_n4,0.08+Math.random()*0.1,0,{kind:kd,dir:c.v.clone(),stretch:1.6,art:false})}c.v.addScaledVector(_n4,-1.3*vn).multiplyScalar(0.55);c.r.multiplyScalar(0.5)}}}
+    _n4.set(0,0,0);if(pushOut(c.p,c.s*0.5,_n4,0,2)&&_n4.lengthSq()>0){_n4.normalize();const vn=c.v.dot(_n4);if(vn<0){if(vn<-2.5){const pp=c.p.clone().addScaledVector(_n4,-c.s*0.5),bx=pp.y<0.03?(LAB.inside(pp)?LAB.floor:PAINT.GROUND):(HIT&&!HIT.mover?HIT:null),kd=Math.hypot(c.v.x,c.v.z)>1.5?'smear':'round';if(bx)PAINT.splat(bx,pp,_n4,0.08+Math.random()*0.1,kd,c.v.clone(),1.6,false);else stain(pp,_n4,0.08+Math.random()*0.1,0,{kind:kd,dir:c.v.clone(),stretch:1.6,art:false})}c.v.addScaledVector(_n4,-1.3*vn).multiplyScalar(0.55);c.r.multiplyScalar(0.5)}}}
   _m4.compose(c.p,c.q,_s4.setScalar(c.t>1?c.s:c.s*c.t));chk.setMatrixAt(i,_m4);if(c.t<=0)chk.setMatrixAt(i,Z0)}if(any)chk.instanceMatrix.needsUpdate=true;chk.visible=any}
 // ---- guts and strands: soft ropes that hang, stretch between pieces and tear loose (intestines pouring out, tendons and muscle snapping)
-const _rpC=V(),_rpN=V();
+const _rpC=V(),_rpN=V();let ropeF=0;
 // ---- guts and strands are drawn as smooth wet tubes, not beads: one continuous skin along a curve through each one's points. Stretched, it thins, and just before
 //      it snaps it necks down to a thread at the point that will give; it flares where it's rooted in the flesh and frays where it tore. Intestines swell in soft lumps
 //      that creep along them, sag, and lie squashed flat on the floor, with fine blood vessels running round their glossy skin; muscle is fibrous, the windpipe ringed,
@@ -2591,7 +2594,7 @@ const gut=(a,b,n,col,o={})=>{const R=rope(a,b,n,0.022,0.0118+Math.random()*0.002
   GUTS.push({R,t:now});return R};   // a length of intestine: squishy, floppy, bloody
 function strand(oa,la,ob,lb,col){const pa=oa.localToWorld(la.clone()),pb=ob.localToWorld(lb.clone()),d=Math.max(0.02,pa.distanceTo(pb));rope({obj:oa,lp:la},{obj:ob,lp:lb},4,Math.max(0.012,d/3+0.01),0.0035+Math.random()*0.002,col,{snap:1.6+Math.random()*1.2,ttl:25})}   // a tendon or a strip of muscle
 function stepRopes(dt){for(const g of TGROUPS){g.age+=dt;if(g.prog){const v=g.prog();if(v>g.tgt)g.tgt=v}if(g.p<g.tgt)g.p=Math.min(g.tgt,g.p+dt*2.6);if(g.p>=1)g.x+=dt;if(g.age>90)TGROUPS.delete(g)}   // each kill's tearing moves on, never faster than one stage at a time
-if(!ROPES.length&&!TUBE.on())return;TUBE.begin();const g=9.8*dt*dt,_d=V(),camP=camera.getWorldPosition(_tubeCam);
+if(!ROPES.length&&!TUBE.on())return;ropeF++;TUBE.begin();const g=9.8*dt*dt,_d=V(),camP=camera.getWorldPosition(_tubeCam);
   for(let ri=ROPES.length-1;ri>=0;ri--){const R=ROPES[ri];R.t+=dt;if(R.t>R.ttl){ROPES.splice(ri,1);continue}
     if(R.unspool&&R.live<R.n)R.live=Math.min(R.n,R.live+R.unspool*dt);let L=Math.max(2,Math.floor(R.live));
     const A=R.a&&R.a.obj.parent?R.a.obj.localToWorld(R.a.lp.clone()):null,B=R.b&&R.b.obj.parent?R.b.obj.localToWorld(R.b.lp.clone()):null,pinB=B&&L===R.n;
@@ -2601,7 +2604,7 @@ if(!ROPES.length&&!TUBE.on())return;TUBE.begin();const g=9.8*dt*dt,_d=V(),camP=c
       for(let k=0;k<L-1;k++){const p=R.pts[k],q=R.pts[k+1];_d.copy(q).sub(p);const len=_d.length()||1e-6,f=(len-R.seg)/len*stf;const wp=(k===0&&A)?0:1,wq=(k+1===L-1&&pinB)?0:1,ws=wp+wq;if(!ws)continue;p.addScaledVector(_d,f*wp/ws);q.addScaledVector(_d,-f*wq/ws)}
       if(R.bend&&!R.b)for(let k=0;k+2<L;k++){const p=R.pts[k],q=R.pts[k+2];_d.copy(q).sub(p);const len=_d.length()||1e-6,rest=R.seg*(R.bend[k]||1.93);if(len<=rest)continue;const f=(len-rest)/len*0.08,wp=(k===0&&A)?0:1,wq=(k+2===L-1&&pinB)?0:1,ws=wp+wq;if(!ws)continue;p.addScaledVector(_d,f*wp/ws);q.addScaledVector(_d,-f*wq/ws)}   // guts never lie dead straight: each bend springs back toward a gentle curl of its own, so a spilled length folds and loops
       for(let k=0;k<L;k++){const p=R.pts[k];if(p.y<R.r){p.y=R.r;const q=R.prv[k];q.x=p.x+(q.x-p.x)*0.5;q.z=p.z+(q.z-p.z)*0.5;q.y=p.y}}}
-    if(R.r>0.006)for(let k=0;k<L;k++){const p=R.pts[k];if(p.y>1.4)continue;_rpC.copy(p);_rpN.set(0,0,0);if(pushOut(_rpC,R.r*1.25,_rpN,0)){p.copy(_rpC);const q=R.prv[k];q.x=p.x+(q.x-p.x)*0.6;q.z=p.z+(q.z-p.z)*0.6;if(_rpN.y>0.5)q.y=p.y}}   // it lies on whatever is under it (a raised floor, a bench), never through it   // it lies on the floor and drags
+    if(R.r>0.006)for(let k=(ropeF+ri)&1;k<L;k+=2){const p=R.pts[k];if(p.y>1.4)continue;_rpC.copy(p);_rpN.set(0,0,0);if(pushOut(_rpC,R.r*1.25,_rpN,0,1)){p.copy(_rpC);const q=R.prv[k];q.x=p.x+(q.x-p.x)*0.6;q.z=p.z+(q.z-p.z)*0.6;if(_rpN.y>0.5)q.y=p.y}}   // it lies on whatever is under it (a raised floor, a bench), never through it   // it lies on the floor and drags
     for(let k=L;k<R.n;k++)if(A){R.pts[k].copy(A);R.prv[k].copy(A)}                                       // the rest is still coiled inside
     if(A&&B&&R.b&&(R.grp?R.grp.p+R.grp.x>=R.at||R.strain>6:R.el?R.strain>R.snap*(R.seg<R.segMax*0.98?1.6:1):A.distanceTo(B)>R.seg*(R.n-1)*R.snap)){if(R.el){tearRope(R,A,B);L=Math.min(L,R.n)}else{spray(B,_d.copy(A).sub(B).normalize(),R.r>0.008?24:6,1.6,0.6,0.6);if(R.r>0.008)goreSnd('squelch');R.b=null}}   // stretched too far: it tears
     TUBE.rope(R,L,camP);   // drawn: a smooth wet tube along it
@@ -2617,7 +2620,7 @@ const FLESH_TEX=(()=>{const W=512,CS=42,GN=Math.ceil(W/CS),c=document.createElem
     for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=gi+di,jj=gj+dj,k=((jj+GN)%GN)*GN+((ii+GN)%GN),ox=sx[k]+(ii<0?-W:ii>=GN?W:0),oy=sy[k]+(jj<0?-W:jj>=GN?W:0),d=Math.hypot(wx-ox,wy-oy);if(d<d1){d2=d1;b2=bi;d1=d;bi=k}else if(d<d2){d2=d;b2=k}}
     const e=d2-d1,fs=0.25+0.75*((sid[bi]*7.3+sid[b2]*3.1)%1),fas=(e<1.8?1-e/1.8:0)*fs,b=PAL[Math.floor(sid[bi]*PAL.length)],fib=0.86+0.16*Math.sin(y*2.4+x*0.35+sid[bi]*40+Math.sin(x*0.21+sid[bi]*9)*2.2)+0.1*R(),   // a bundle: its own red, its fibres running across it
       fat=Math.max(0,(nzA(x*0.3,y,5)*0.6+nzA(x,y,14)*0.4-0.64)/0.08),fatE=Math.min(1,fat*(0.35+0.65*Math.max(fas*2,0.2))),clot=Math.max(0,(nzA(x+999,y,9)-0.72)/0.1),o=(y*W+x)*4;   // fat creeps along the sheets between bundles
-    const gr=0.92+0.16*R();let r=b[0]*fib*gr,gg=b[1]*fib*gr,bb=b[2]*fib*gr;r+=(206-r)*fas*0.7;gg+=(150-gg)*fas*0.7;bb+=(140-bb)*fas*0.7;const f=Math.min(1,fatE);r+=(226-r)*f;gg+=(196-gg)*f;bb+=(134-bb)*f;const cl=Math.min(1,clot)*0.7;r+=(40-r)*cl;gg+=(2-gg)*cl;bb+=(5-bb)*cl;
+    const gr=0.92+0.16*R();let r=b[0]*fib*gr,gg=b[1]*fib*gr,bb=b[2]*fib*gr;r+=(206-r)*fas*0.7;gg+=(150-gg)*fas*0.7;bb+=(140-bb)*fas*0.7;const f=Math.min(1,fatE);r+=(226-r)*f;gg+=(196-gg)*f;bb+=(134-bb)*f;const cl=Math.min(1,clot)*0.7;r+=(40-r)*cl;gg+=(2-gg)*cl;bb+=(5-bb)*cl;const bl=Math.min(1,Math.max(0,(nzA(x+501,y+203,5)*0.7+nzA(x,y+77,13)*0.3-0.36)/0.2))*0.75+fas*0.35*Math.min(1,Math.max(0,(nzA(x+501,y+203,5)-0.3)/0.3));r+=(86-r)*bl;gg+=(3-gg)*bl;bb+=(9-bb)*bl;
     D[o]=r;D[o+1]=gg;D[o+2]=bb;D[o+3]=255}
   g.putImageData(id,0,0);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t})();
 const STUMP_BONE=new THREE.MeshPhongMaterial({color:0xe9dfc8,specular:0x332a20,shininess:30}),STUMP_MEAT=WET.mat(new THREE.MeshPhongMaterial({color:0xb04a4e,map:FLESH_TEX,bumpMap:FLESH_TEX,bumpScale:2,specular:0x5a2a2a,shininess:90}),0.35);
@@ -2676,10 +2679,24 @@ function stepJets(dt){   // open wounds and gushes pour out a steady stream of d
     if(j.obj){j.obj.updateWorldMatrix(true,false);j.p.copy(j.lp).applyMatrix4(j.obj.matrixWorld);j.d.copy(j.ld).transformDirection(j.obj.matrixWorld);if(j.lastP)sv=j.p.clone().sub(j.lastP).divideScalar(Math.max(dt,1e-3)).clampLength(0,5).multiplyScalar(0.6);j.lastP=j.p.clone()}   // it comes out of the body part, and whips round with it
     emit(j,j.p,j.d,j.v*(0.7+0.3*f)*pulse,j.r*(0.45+0.55*f),Math.max(95,j.v*26),sv)}}
 function bleed(obj,lp,ld,dur=4,rate=70){dur*=1.6;rate*=0.7;EMIT.push({obj,lp:lp.clone(),ld:ld.clone().normalize(),t:0,dur,rate,acc:0})}
+// ---- where the blood is: the big vessels, at the spots a body really bleeds from. A blow near one opens it: an artery spurts bright red in time with the heart, a vein pours dark and steady; anywhere else just oozes where it was hit
+const BLOOD_PTS=(()=>{const n=CUT.neck,b=CUT.bot,s=SHL(0),m=(n+b)/2,P=[],add=(x,y,z,k,str,name)=>P.push({p:V(x,y,z),k,str,name});   // in the body's own frame: x across, y up, z forward
+  for(const sg of [1,-1]){add(0.035*sg,n-0.012,0.045,'art',1,'carotid artery');add(0.058*sg,n-0.02,0.025,'vein',0.9,'jugular vein');add((s.x-0.012)*sg,s.y-0.025,0.03,'art',0.8,'artery under the shoulder');
+    add(0.045*sg,b+0.05,0.05,'art',0.95,'femoral artery');add(0.06*sg,b+0.06,0.055,'vein',0.6,'femoral vein')}
+  add(0,n-0.09,0.075,'art',0.85,'heart');add(-0.05,m-0.02,0.075,'vein',0.8,'liver');add(0.03,m-0.07,0.08,'vein',0.6,'belly');add(0,n+0.1,0.1,'vein',0.55,'face');add(0,n+0.17,-0.01,'vein',0.6,'scalp');
+  return P})();
+function bleedAt(obj,lp,ln,f=1){let best=null,bd=0.08;for(const q of BLOOD_PTS){const d=q.p.distanceTo(lp);if(d<bd){bd=d;best=q}}   // a wound: does it open one of the big vessels?
+  const ld=ln.clone().normalize(),near=best?1-0.5*bd/0.08:0;
+  if(best&&best.k==='art')EMIT.push({obj,lp:lp.clone(),ld,t:0,dur:(6+7*best.str*near)*f,rate:(70+90*best.str*near)*f,acc:0});   // an artery: spurts with every beat
+  else if(best)EMIT.push({obj,lp:lp.clone(),ld,t:0,dur:(9+8*best.str*near)*f,rate:(40+50*best.str*near)*f,acc:0,vein:true});   // a vein: dark blood that pours steadily and runs down
+  else EMIT.push({obj,lp:lp.clone(),ld,t:0,dur:3*f,rate:14*f,acc:0,ooze:true});   // elsewhere: it oozes a little
+  return best}
 function stepEmit(dt){for(let k=EMIT.length-1;k>=0;k--){const e=EMIT[k];e.t+=dt;if(e.t>e.dur||!e.obj.parent){EMIT.splice(k,1);continue}
-  const f=1-e.t/e.dur;e.ph=(e.ph||Math.random()*6)+dt*(6+3*f);const pulse=Math.pow(Math.max(0,Math.sin(e.ph)),2);   // the heart still beating: spurt, ebb, spurt
-  e.acc+=e.rate*f*(0.15+1.9*pulse)*dt;if(e.acc<1)continue;const n=Math.floor(e.acc);e.acc-=n;e.obj.updateMatrixWorld(true);
-  const dir=e.ld.clone().transformDirection(e.obj.matrixWorld).add(V(Math.sin(e.ph*0.7)*0.15,0,Math.cos(e.ph*0.9)*0.15)).normalize();spray(e.obj.localToWorld(e.lp.clone()),dir,Math.ceil(n*0.3),(0.8+2.8*f)*(0.45+0.85*pulse),0.35*(1-0.6*pulse),0.8,true,true)}}
+  const f=1-e.t/e.dur;e.ph=(e.ph||Math.random()*6)+dt*(6+3*f);const slow=e.vein||e.ooze,pulse=slow?0.35:Math.pow(Math.max(0,Math.sin(e.ph)),2);   // the heart still beating: spurt, ebb, spurt (a vein or an oozing wound just keeps coming)
+  e.acc+=e.rate*f*(slow?0.9:0.15+1.9*pulse)*dt;if(e.acc<1)continue;const n=Math.floor(e.acc);e.acc-=n;e.obj.updateMatrixWorld(true);
+  const dir=e.ld.clone().transformDirection(e.obj.matrixWorld).add(V(Math.sin(e.ph*0.7)*0.15,0,Math.cos(e.ph*0.9)*0.15)).normalize(),at=e.obj.localToWorld(e.lp.clone());
+  if(slow)spray(at,dir.multiplyScalar(0.4).add(V(0,-0.6,0)).normalize(),Math.ceil(n*0.3),e.ooze?0.25:0.35+0.6*f,0.5,e.ooze?0.6:0.9,false,true);   // pouring out and running down, dark
+  else spray(at,dir,Math.ceil(n*0.3),(0.8+2.8*f)*(0.45+0.85*pulse),0.35*(1-0.6*pulse),0.8,true,true)}}
 const scv2=document.createElement('canvas');scv2.width=768;scv2.height=480;const stx2=new THREE.CanvasTexture(scv2);stx2.colorSpace=THREE.SRGBColorSpace;   // blood on your own view, near the edges
 const screenBlood=new THREE.Mesh(new THREE.PlaneGeometry(0.62,0.39),new THREE.MeshBasicMaterial({map:stx2,transparent:true,opacity:0,depthTest:false,depthWrite:false,fog:false}));
 screenBlood.position.set(0,0,-0.3);screenBlood.renderOrder=20;screenBlood.visible=false;camera.add(screenBlood);let sbT=0;
@@ -2819,7 +2836,8 @@ function wound(body,pt,claw=false){const rc=new THREE.Raycaster(),fur=body.child
   const n=h.face.normal.clone().transformDirection(fur.matrixWorld),lp=body.worldToLocal(h.point.clone()),ln=n.clone().transformDirection(body.matrixWorld.clone().invert()).normalize();
   const mk=(w,hh,off,rot)=>{const m=new THREE.Mesh(BALL,WET.mat(new THREE.MeshPhongMaterial({color:0x5e0000,specular:0x7a3030,shininess:120}),0.45));m.scale.set(w,hh,0.004);m.position.copy(lp).addScaledVector(ln,0.002);
     m.quaternion.setFromUnitVectors(ZA,ln);m.rotateZ(rot);m.translateX(off);body.add(m)};
-  if(claw){const r=Math.random()*3;for(const o of [-0.025,0,0.025])mk(0.006,0.06,o,r)}else mk(0.03+Math.random()*0.02,0.025+Math.random()*0.02,0,Math.random()*3)}
+  if(claw){const r=Math.random()*3;for(const o of [-0.025,0,0.025])mk(0.006,0.06,o,r)}else mk(0.03+Math.random()*0.02,0.025+Math.random()*0.02,0,Math.random()*3);
+  bleedAt(body,lp,ln,claw?0.8:0.6)}
 const inPiece=(o,P)=>{while(o&&o!==P.g)o=o.parent;return !!o},inScene=o=>{while(o&&o.parent)o=o.parent;return o===scene};
 function clearOld(keep){for(let k=PIECES.length-1;k>=0;k--){const P=PIECES[k];if((P.gen||0)>=keep||P.held||MON.hold.some(h=>h&&h.P===P))continue;   // bodies from older kills are cleared away; the latest one stays where it fell
     scene.remove(P.g);PIECES.splice(k,1);for(let j=EMIT.length-1;j>=0;j--)if(inPiece(EMIT[j].obj,P))EMIT.splice(j,1);
@@ -2913,6 +2931,8 @@ const inObj=(o,root)=>{for(;o;o=o.parent)if(o===root)return true;return false};
 function hurtPlayer(dmg,dir,how){const p=getPL();if(p.state!=='alive'||PDEATH)return;p.hp-=dmg;PHURT=Math.min(1.5,PHURT+0.5+dmg/40);   // a punch lands: it knocks you back and up, you bleed, your hands shake
   S.vel.addScaledVector(dir,3.4).add(V(0,1.8,0));for(const h of hands){buzz(h,0.9,120);h.was=false;h.reset=true}goreSnd('crack',0.55);voice('yelp');
   const hw=camera.getWorldPosition(V());spray(hw.clone().addScaledVector(dir,0.12).add(V(0,-0.1,0)),dir.clone().negate().add(V(0,0.4,0)).normalize(),12,2,0.6,0.8);
+  {const b=me.body;b.updateWorldMatrix(true,false);const ln=dir.clone().negate().transformDirection(b.matrixWorld.clone().invert()).setY(0).normalize(),y=CUT.neck+0.12-Math.random()*(CUT.neck+0.12-CUT.bot-0.08),lp=V(0,y,0).addScaledVector(ln,0.11);   // where it hit you: the side facing it, somewhere from the face to the hips
+    lp.x+=(Math.random()-0.5)*0.08;const v=bleedAt(b,lp,ln,0.8),wp=b.localToWorld(lp.clone());spray(wp,dir.clone().multiplyScalar(-0.3).add(V(0,0.5,0)).normalize(),v?26:10,v?2.2:1.2,0.7,v?1:0.7,!v||v.k==='art')}   // a splatter from the wound; a lot more if it opened a vessel
   if(p.hp<=0)killPlayer('beat',how)}
 function ripPlayerArm(k,seg){const p=getPL();if(p.state!=='alive'||PDEATH)return null;const prev=NPC;NPC=p;let A=null;try{A=ripArm(k,null,null,seg)}finally{NPC=prev}   // your arm comes off: that hand's gone, the stump pumps blood
   if(!A)return null;hands[k].lost=true;p.hp=Math.max(5,p.hp-22);PHURT=1.5;for(const h of hands)buzz(h,1,260);return A}   // you live through it, even with both arms gone (with no hands you can't get anywhere: hold A or X to go back to your checkpoint)
@@ -3046,7 +3066,7 @@ function stepRagdoll(dt){const g=V(0,-9.8*dt*dt,0);
       for(let it=0;it<5;it++){_t.copy(R.E).sub(S).setLength(R.L1);R.E.copy(S).add(_t);
         if(R.W){_t.copy(R.W).sub(R.E);const d=_t.length()||1e-6,c=(d-R.L2)/d;R.W.addScaledVector(_t,-c*0.7);R.E.addScaledVector(_t,c*0.3);
           _t.copy(R.W).sub(S);const ds=_t.length(),mn=0.45*(R.L1+R.L2);if(ds<mn)R.W.copy(S).addScaledVector(_t.normalize(),mn)}   // the elbow can fold, but not all the way
-        for(const p of [R.E,R.W]){if(!p)continue;if(p.y<0.035)p.y=0.035;_rbN.set(0,0,0);const cc=p.clone();if(pushOut(cc,0.035,_rbN,0))p.copy(cc);const sd=segDist(p,bp.neck,bp.bot);if(sd<0.13){_t.copy(p).sub(closestOnSeg(p,bp.neck,bp.bot));if(_t.lengthSq()<1e-8)_t.set(0,0,1);p.addScaledVector(_t.normalize(),0.13-sd)}}}   // on the floor, not through the body
+        for(const p of [R.E,R.W]){if(!p)continue;if(p.y<0.035)p.y=0.035;_rbN.set(0,0,0);const cc=p.clone();if(pushOut(cc,0.035,_rbN,0,1))p.copy(cc);const sd=segDist(p,bp.neck,bp.bot);if(sd<0.13){_t.copy(p).sub(closestOnSeg(p,bp.neck,bp.bot));if(_t.lengthSq()<1e-8)_t.set(0,0,1);p.addScaledVector(_t.normalize(),0.13-sd)}}}   // on the floor, not through the body
       if(R.E.y<=0.04)R.Ep.lerp(R.E,0.35);if(R.W&&R.W.y<=0.04)R.Wp.lerp(R.W,0.35);   // friction on the floor
       const lS=ag.worldToLocal(S.clone()),lE=ag.worldToLocal(R.E.clone());u.quaternion.setFromUnitVectors(_ry,lE.clone().sub(lS).normalize());if(el)el.position.copy(lE);
       if(o&&R.W){const lW=ag.worldToLocal(R.W.clone());o.position.copy(lE);o.quaternion.setFromUnitVectors(_ry,lW.clone().sub(lE).normalize());if(h){h.position.copy(lW);if(R.rel)h.quaternion.copy(o.quaternion).multiply(R.rel)}}}}}
@@ -3063,7 +3083,7 @@ function rbStep(P,dt){if(P.sleep)return;if(!P.rb||P.vel.distanceTo(P.rb.vSet)>0.
   for(let s=0;s<RB_SUB;s++){
     for(let i=0;i<R.N;i++){const x=R.x[i],q=R.xp[i],vx=(x.x-q.x)*0.997,vy=(x.y-q.y)*0.997,vz=(x.z-q.z)*0.997;q.copy(x);x.x+=vx;x.y+=vy-g;x.z+=vz}   // each point flies on
     for(let it=0;it<4;it++)for(const [i,j,d] of R.D){const a=R.x[i],b=R.x[j];_rbV.copy(b).sub(a);const l=_rbV.length()||1e-6,c=(l-d)/l*0.5;a.addScaledVector(_rbV,c);b.addScaledVector(_rbV,-c)}   // and they keep the body's shape
-    for(let i=0;i<R.N;i++){const x=R.x[i];_rbN.set(0,0,0);const c=x.clone();if(pushOut(c,R.r[i],_rbN,0)&&_rbN.lengthSq()>0){_rbN.normalize();const q=R.xp[i],v=_rbV.copy(x).sub(q),vn=v.dot(_rbN);x.copy(c);   // v: how fast it was going when it hit, before it was pushed back out
+    for(let i=0;i<R.N;i++){const x=R.x[i];_rbN.set(0,0,0);const c=x.clone();if(pushOut(c,R.r[i],_rbN,0,2)&&_rbN.lengthSq()>0){_rbN.normalize();const q=R.xp[i],v=_rbV.copy(x).sub(q),vn=v.dot(_rbN);x.copy(c);   // v: how fast it was going when it hit, before it was pushed back out
       if(vn<0){const imp=-vn/sd;if(imp>maxImp){maxImp=imp;hitPt=x.clone().addScaledVector(_rbN,-R.r[i]);hitN=_rbN.clone()}v.addScaledVector(_rbN,-vn*(imp>3?1.3:1.0))}   // a hard hit bounces it a little
       const vt=_rbB.copy(v).addScaledVector(_rbN,-v.dot(_rbN));v.addScaledVector(vt,-0.32);q.copy(x).sub(v);if(_rbN.y>0.6)ground++}}}   // it drags where it touches
   const Mw=rbFrame(R.x,_rbM);_rbM2.multiplyMatrices(Mw,_rbM2.copy(R.Lf).transpose());P.g.quaternion.setFromRotationMatrix(_rbM2);   // the body follows its points
@@ -3191,36 +3211,49 @@ function danglers(obj,lp,n,two){for(let j=0;j<n;j++){const k=two&&j<3?'tendon':[
 const SH_KEEP=0.035;   // how far down the arm a torn-off arm gives way: its round top stays on the body, as the shoulder
 function armAxis(up){if(!up)return null;up.updateWorldMatrix(true,false);if(!up.geometry.boundingBox)up.geometry.computeBoundingBox();const bb=up.geometry.boundingBox,s=up.getWorldScale(V());   // where an upper arm runs (shoulder to elbow), and how thick it is
   return {a:up.localToWorld(V(0,0,0)),b:up.localToWorld(V(0,1,0)),R:Math.max(0.03,Math.min(0.09,Math.min(bb.max.x-bb.min.x,bb.max.z-bb.min.z)/2*s.x)),mat:up.material}}
-const INNER_GLSL=`varying vec3 vTP;
-float h31(vec3 p){p=fract(p*0.3183099+vec3(0.71,0.113,0.419));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
-float vn(vec3 x){vec3 i=floor(x),f=fract(x),u=f*f*(3.0-2.0*f);return mix(mix(mix(h31(i),h31(i+vec3(1.0,0.0,0.0)),u.x),mix(h31(i+vec3(0.0,1.0,0.0)),h31(i+vec3(1.0,1.0,0.0)),u.x),u.y),mix(mix(h31(i+vec3(0.0,0.0,1.0)),h31(i+vec3(1.0,0.0,1.0)),u.x),mix(h31(i+vec3(0.0,1.0,1.0)),h31(i+vec3(1.0,1.0,1.0)),u.x),u.y),u.z);}
-float fbm(vec3 p){return 0.5*vn(p)+0.25*vn(p*2.03+3.1)+0.125*vn(p*4.07+7.7)+0.0625*vn(p*8.13+1.3);}
-vec3 vor(vec3 p){vec3 i=floor(p),f=fract(p);float d1=9.0,d2=9.0,id=0.0;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 g=vec3(float(x),float(y),float(z)),c=i+g,o=vec3(h31(c),h31(c+11.3),h31(c+23.7));float d=length(g+o-f);if(d<d1){d2=d1;d1=d;id=h31(c+5.1);}else if(d<d2)d2=d;}return vec3(d1,d2,id);}
+const NOISE_TEX=(()=>{const W=256,R=Math.random,d=new Uint8Array(W*W*4);   // tiling noise, in four channels: R smooth clouds, G fine grain, B the edges of cells (bundles), A each cell's own value
+  const lat=n=>Float32Array.from({length:n*n},R),L8=lat(8),L32=lat(32),L64=lat(64),L16=lat(16),sm=t=>t*t*(3-2*t);
+  const vn=(L,n,x,y)=>{const u=x/W*n,v=y/W*n,i=Math.floor(u),j=Math.floor(v),fu=sm(u-i),fv=sm(v-j),a=(i,j)=>L[((j%n)+n)%n*n+((i%n)+n)%n];return (a(i,j)*(1-fu)+a(i+1,j)*fu)*(1-fv)+(a(i,j+1)*(1-fu)+a(i+1,j+1)*fu)*fv};
+  const CN=12,cs=W/CN,sx=[],sy=[],sid=[];for(let j=0;j<CN;j++)for(let i=0;i<CN;i++){sx.push((i+0.15+R()*0.7)*cs);sy.push((j+0.15+R()*0.7)*cs);sid.push(R())}
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){const o=(y*W+x)*4,f=0.5*vn(L8,8,x,y)+0.25*vn(L16,16,x,y)+0.15*vn(L32,32,x,y)+0.1*vn(L64,64,x,y);
+    const wx=(x+(vn(L16,16,x,y)-0.5)*14+W)%W,wy=(y+(vn(L16,16,y,x)-0.5)*14+W)%W,gi=Math.floor(wx/cs),gj=Math.floor(wy/cs);let d1=1e9,d2=1e9,bi=0;
+    for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){const ii=gi+di,jj=gj+dj,k=((jj+CN)%CN)*CN+((ii+CN)%CN),ox=sx[k]+(ii<0?-W:ii>=CN?W:0),oy=sy[k]+(jj<0?-W:jj>=CN?W:0),dd=Math.hypot(wx-ox,wy-oy);if(dd<d1){d2=d1;d1=dd;bi=k}else if(dd<d2)d2=dd}
+    d[o]=f*255;d[o+1]=vn(L64,64,x,y)*255;d[o+2]=Math.max(0,1-(d2-d1)/3)*255;d[o+3]=sid[bi]*255}
+  const t=new THREE.DataTexture(d,W,W,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t})();
+const INNER_GLSL=`varying vec3 vTP;varying vec3 vTN;uniform sampler2D tNoise;
+vec4 nzT(vec3 p){vec3 a=abs(vTN);vec2 uv=a.x>a.y&&a.x>a.z?p.zy:(a.y>a.z?p.xz:p.xy);return texture2D(tNoise,uv);}   // one look-up, on the side the surface faces most
 float fwF(float a){return 1.0-smoothstep(0.6,1.4,fwidth(a));}
 vec3 inBump(vec3 p,vec3 n,float h){vec3 dpx=dFdx(p),dpy=dFdy(p),r1=cross(dpy,n),r2=cross(n,dpx);float det=dot(dpx,r1);vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(det)*n-g);}
 `;
+const INNER_BLOOD=`{float bl=smoothstep(0.36,0.6,nzT(P*2.2+0.37).r)*BLOODK;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.3,0.012,0.02),bl*0.72);tH+=0.00012*bl;}`;   // a film of blood over it, in patches
 const INNER_LOOK={
-  muscle:`vec3 v=vor(vec3(P.x*55.0,P.y*9.0,P.z*55.0)+vec3(fbm(P*30.0),fbm(P*30.0+4.0),fbm(P*30.0+8.0))*0.9);float edge=(1.0-smoothstep(0.0,0.06,v.y-v.x))*(0.3+0.7*v.z),fa=(P.x+P.z)*1500.0+vn(P*90.0)*5.0,fib=sin(fa)*fwF(fa);   // muscle: bundles running along the body, fine fibres in each, pale fascia between, marbled with fat
-    vec3 c=diffuseColor.rgb*(0.8+0.32*v.z)*(0.88+0.12*fib);float fat=smoothstep(0.66,0.74,fbm(vec3(P.x*45.0,P.y*15.0,P.z*45.0))),clot=smoothstep(0.7,0.85,fbm(P*25.0+5.0));
+  muscle:`vec4 a=nzT(vec3(P.x*5.0,P.y*0.9,P.z*5.0)),b=nzT(P*6.0);float edge=a.b*(0.3+0.7*a.a),fa=(P.x+P.z)*1500.0+b.g*5.0,fib=sin(fa)*fwF(fa);   // muscle: bundles running along the body, fine fibres in each, faint fascia between, marbled with fat
+    vec3 c=diffuseColor.rgb*(0.8+0.32*a.a)*(0.88+0.12*fib);float fat=smoothstep(0.62,0.72,nzT(vec3(P.x*5.0,P.y*1.8,P.z*5.0)+0.5).r),clot=smoothstep(0.66,0.78,b.r);
     c=mix(c,vec3(0.74,0.52,0.48),edge*0.35);c=mix(c,vec3(0.86,0.73,0.48),fat*0.6);c=mix(c,vec3(0.25,0.01,0.02),clot*0.5);diffuseColor.rgb=c;tH=-0.0007*edge+0.00012*fib+0.0004*fat;`,
-  bone:`float n1=fbm(P*120.0),pa=P.x*700.0,pore=smoothstep(0.78,0.9,vn(P*700.0))*fwF(pa);   // bone: ivory, yellowed in patches, tiny pits, smeared with blood
-    vec3 c=diffuseColor.rgb*(0.88+0.2*n1);c=mix(c,c*vec3(0.85,0.72,0.55),smoothstep(0.55,0.75,fbm(P*18.0)));c*=1.0-0.35*pore;c=mix(c,vec3(0.45,0.05,0.05),smoothstep(0.6,0.8,fbm(P*30.0+9.0))*0.55);
-    diffuseColor.rgb=c;tH=0.00025*n1-0.00015*pore;`,
-  organ:`float m=fbm(P*70.0),va=P.x*110.0,ves=(1.0-smoothstep(0.0,0.035,abs(fbm(P*28.0)-0.5)))*fwF(va);   // an organ: glossy, mottled, fine vessels under its skin
+  bone:`float n1=nzT(P*15.0).r,pa=P.x*700.0,pore=smoothstep(0.75,0.9,nzT(P*11.0).g)*fwF(pa);   // bone: ivory, yellowed in patches, tiny pits
+    vec3 c=diffuseColor.rgb*(0.88+0.2*n1);c=mix(c,c*vec3(0.85,0.72,0.55),smoothstep(0.55,0.72,nzT(P*2.2).r));c*=1.0-0.35*pore;diffuseColor.rgb=c;tH=0.00025*n1-0.00015*pore;`,
+  organ:`float m=nzT(P*8.0).r,va=P.x*110.0,ves=(1.0-smoothstep(0.0,0.035,abs(nzT(P*3.5).r-0.5)))*fwF(va);   // an organ: glossy, mottled, fine vessels under its skin
     vec3 c=diffuseColor.rgb*(0.78+0.4*m);c=mix(c,c*vec3(0.55,0.25,0.35),ves*0.55);diffuseColor.rgb=c;tH=0.0004*m+0.0002*ves;`,
-  gut:`float m=fbm(P*60.0),ra=(P.y+fbm(P*18.0)*0.03)*520.0,ring=(1.0-smoothstep(0.0,0.2,abs(sin(ra))))*fwF(ra);   // the guts: pink, mottled, vessels round each coil
+  gut:`float m=nzT(P*7.5).r,ra=(P.y+nzT(P*2.2).r*0.03)*520.0,ring=(1.0-smoothstep(0.0,0.2,abs(sin(ra))))*fwF(ra);   // the guts: pink, mottled, vessels round each coil
     vec3 c=diffuseColor.rgb*(0.85+0.3*m);c=mix(c,vec3(0.5,0.05,0.08),ring*0.45);diffuseColor.rgb=c;tH=0.0005*m+0.00012*ring;`,
-  brain:`float w=fbm(P*35.0),ga=(P.x*170.0+P.y*120.0+P.z*150.0)+w*14.0,sul=(1.0-smoothstep(0.0,0.35,abs(sin(ga))))*fwF(ga);   // the brain: folds and the deep grooves between them, vessels over it
-    vec3 c=diffuseColor.rgb*(0.92+0.15*w);c=mix(c,c*vec3(0.55,0.3,0.32),sul*0.7);c=mix(c,vec3(0.5,0.06,0.08),(1.0-smoothstep(0.0,0.03,abs(fbm(P*22.0+3.0)-0.5)))*0.6);diffuseColor.rgb=c;tH=-0.0012*sul+0.0001*w;`,
-  vessel:`float m=fbm(P*90.0);diffuseColor.rgb*=0.9+0.18*m;tH=0.0001*m;`,
-  throat:`float a=P.y*650.0,r=smoothstep(-0.2,0.6,sin(a))*fwF(a),m=fbm(P*80.0);diffuseColor.rgb*=(0.82+0.18*r)*(0.9+0.15*m);tH=0.0004*r+0.0001*m;`};   // the windpipe: rings of cartilage
+  brain:`float w=nzT(P*4.4).r,ga=(P.x*170.0+P.y*120.0+P.z*150.0)+w*14.0,sul=(1.0-smoothstep(0.0,0.35,abs(sin(ga))))*fwF(ga);   // the brain: folds and the deep grooves between them, vessels over it
+    vec3 c=diffuseColor.rgb*(0.92+0.15*w);c=mix(c,c*vec3(0.55,0.3,0.32),sul*0.7);c=mix(c,vec3(0.5,0.06,0.08),(1.0-smoothstep(0.0,0.03,abs(nzT(P*2.7+0.4).r-0.5)))*0.6);diffuseColor.rgb=c;tH=-0.0012*sul+0.0001*w;`,
+  vessel:`float m=nzT(P*11.0).r;diffuseColor.rgb*=0.9+0.18*m;tH=0.0001*m;`,
+  throat:`float a=P.y*650.0,r=smoothstep(-0.2,0.6,sin(a))*fwF(a),m=nzT(P*10.0).r;diffuseColor.rgb*=(0.82+0.18*r)*(0.9+0.15*m);tH=0.0004*r+0.0001*m;`};   // the windpipe: rings of cartilage
+const INNER_BK={muscle:0.85,bone:0.55,organ:0.6,gut:0.55,brain:0.6,vessel:0.5,throat:0.6};   // how bloody each kind gets
 const INNER_SPEC={muscle:[0x5a3030,70,0.3],bone:[0x444038,40,0.12],organ:[0x806060,110,0.4],gut:[0x806060,100,0.35],brain:[0x504040,60,0.25],vessel:[0x806060,120,0.4],throat:[0x604848,80,0.3]};
+const LODG=new Map();
+function lodGeo(geo,cell){const key=geo.uuid+'|'+cell;let out=LODG.get(key);if(out)return out;const pos=geo.attributes.position,col=geo.attributes.color,n=pos.count,map=new Map(),vid=new Int32Array(n),P=[],C=[],cnt=[];   // points closer than a cell merge into one
+  for(let i=0;i<n;i++){const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),k=(Math.round(x/cell)+512)+(Math.round(y/cell)+512)*1024+(Math.round(z/cell)+512)*1048576;let v=map.get(k);if(v===undefined){v=cnt.length;map.set(k,v);P.push(0,0,0);C.push(0,0,0);cnt.push(0)}vid[i]=v;P[v*3]+=x;P[v*3+1]+=y;P[v*3+2]+=z;if(col){C[v*3]+=col.getX(i);C[v*3+1]+=col.getY(i);C[v*3+2]+=col.getZ(i)}cnt[v]++}
+  for(let v=0;v<cnt.length;v++){for(let a=0;a<3;a++){P[v*3+a]/=cnt[v];C[v*3+a]/=cnt[v]}}
+  const src=geo.index?geo.index.array:null,tc=src?src.length:n,I=[];for(let t=0;t<tc;t+=3){const a=vid[src?src[t]:t],b=vid[src?src[t+1]:t+1],c=vid[src?src[t+2]:t+2];if(a===b||b===c||a===c)continue;I.push(a,b,c)}
+  out=new THREE.BufferGeometry();out.setAttribute('position',new THREE.Float32BufferAttribute(P,3));if(col)out.setAttribute('color',new THREE.Float32BufferAttribute(C,3));out.setIndex(I);out.computeVertexNormals();out.computeBoundingSphere();out.computeBoundingBox();LODG.set(key,out);return out}
 function innerMat(t){const kind=t==='spine'||t==='ribs'||t==='skull'?'bone':INNER_LOOK[t]?t:'muscle',[sp,sh,rf]=INNER_SPEC[kind];   // each kind of tissue inside the body: its own wet, lit surface
   const m=new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,specular:sp,shininess:sh});
-  m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTP;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTP=position;');
-    s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+INNER_GLSL).replace('#include <color_fragment>','#include <color_fragment>\nfloat tH=0.0;{vec3 P=vTP;'+INNER_LOOK[kind]+'}\nif(!gl_FrontFacing)diffuseColor.rgb*=vec3(0.62,0.3,0.28);')   // cut open, the inside of each part shows darker and redder
+  m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTP;varying vec3 vTN;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTP=position;vTN=normal;');
+    s.uniforms.tNoise={value:NOISE_TEX};s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+INNER_GLSL).replace('#include <color_fragment>','#include <color_fragment>\nfloat tH=0.0;{vec3 P=vTP;'+INNER_LOOK[kind]+INNER_BLOOD.replace('BLOODK',INNER_BK[kind].toFixed(2))+'}\nif(!gl_FrontFacing)diffuseColor.rgb*=vec3(0.62,0.3,0.28);')   // cut open, the inside of each part shows darker and redder
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=inBump(-vViewPosition*1000.0,normal,tH*1000.0);')};
-  m.customProgramCacheKey=()=>'inner_'+kind;return WET.mat(m,rf)}
+  m.customProgramCacheKey=()=>'inner2_'+kind;return WET.mat(m,rf)}
 function shoulderSocket(body,k,ax=null){(body.userData.sock||(body.userData.sock=[false,false]))[k]=true;body.updateWorldMatrix(true,false);const inv=body.matrixWorld.clone().invert(),sl=SHL(k);   // the arm's gone, but not the shoulder: the round top of the arm stays on, torn open underneath where the arm came away
   let top=sl.clone(),dir=V(Math.sign(sl.x),-0.5,0.15).normalize(),R=0.065;if(ax){top=ax.a.clone().applyMatrix4(inv);dir=ax.b.clone().applyMatrix4(inv).sub(top).normalize();R=ax.R}
   const cut=top.clone().addScaledVector(dir,SH_KEEP),sy=Math.min(1,(SH_KEEP+0.026)/(1.368*R));
@@ -3328,7 +3361,7 @@ function stomp(P){if(P&&P.npc)NPC=P.npc;const b=P.body,pts=bodyPts(b);   // land
   goreSnd('crack');goreSnd('splat');goreSnd('squelch');bloodOnView(1.3);P.vel.set(0,0,0);P.ang.set(0,0,0);NPC.last='STOMP';if(P===NPC.P)hurt(50);drawMoves()}
 function hurt(d){if(NPC.state!=='dead')NPC.hp=Math.max(1,NPC.hp-d)}   // every move but the three kills hurts it, but can't finish it off
 function holeGore(b,hs,r,dir,sp,big=false){const w=hs.wp,out=hs.wn;   // a fresh hole: a spurt, bits of flesh flying, torn tissue hanging out, and it keeps bleeding
-  spray(w,out.clone().multiplyScalar(0.75).addScaledVector(dir,-0.25).normalize(),16+sp*5|0,1.1+sp*0.35,0.8,0.85);chunks(w,big?10:3,1+sp*0.25,0.7);bleed(b,hs.lp,hs.ln,big?6:3.5,big?70:32);
+  spray(w,out.clone().multiplyScalar(0.75).addScaledVector(dir,-0.25).normalize(),16+sp*5|0,1.1+sp*0.35,0.8,0.85);chunks(w,big?10:3,1+sp*0.25,0.7);if(!bleedAt(b,hs.lp,hs.ln)&&big)bleed(b,hs.lp,hs.ln,6,70);
   const [t1,t2]=planeBasis(hs.ln);for(let j=0;j<(big?3:1);j++){const a=Math.random()*6.28,lp=hs.lp.clone().addScaledVector(t1,Math.cos(a)*r*0.75).addScaledVector(t2,Math.sin(a)*r*0.75);
     {const red=Math.random()<0.55;rope({obj:b,lp},null,4,0.012+Math.random()*0.01,0.0026+Math.random()*0.0022,red?0xa3161c:0xd9c3ae,{ttl:40,look:red?'artery':'tendon'})}}}
 function punchHole(b,pt,r,dir,sp,big=false){const hs=surfaceHit(b,pt);if(!hs){wound(b,pt);return null}addHole(b,hs.lp,r,hs.ln);holeGore(b,hs,r,dir,sp,big);return hs}   // the skin bursts and what's under it caves in
@@ -3474,22 +3507,23 @@ const MIRROR=(()=>{const W=1.3*3,Hh=1.9/1.5,X=4.6,Y0=0.16,ZW=LAB.Z1-0.034,ZG=ZW-
     fragmentShader:'uniform vec3 color;uniform sampler2D tDiffuse,tSm;varying vec4 vUv;varying vec2 vQ;void main(){vec3 c=texture2DProj(tDiffuse,vUv).rgb*vec3(0.885,0.915,0.9);'+   // silvered glass: it gives back about nine tenths of the light, with the faint green of the glass
       'float s=texture2D(tSm,vQ).r;c=c*(1.0-0.25*s)+s*0.05*vec3(0.95,1.0,0.97);'+   // a little haze and smudging, seen most against dark things
       'gl_FragColor=vec4(c*color,1.0);\n#include <colorspace_fragment>\n}'};
-  const RT_SIZE=()=>S.mode==='vr'?[1280,416]:[1920,624];
-  const mir=new Reflector(new THREE.PlaneGeometry(W,Hh),{textureWidth:RT_SIZE()[0],textureHeight:RT_SIZE()[1],color:0xffffff,clipBias:0.003,shader:REAL,multisample:4});
+  const RT_SIZE=()=>S.mode==='vr'?[1024,333]:[1920,624];let frame=0,seen=-1;
+  const mir=new Reflector(new THREE.PlaneGeometry(W,Hh),{textureWidth:RT_SIZE()[0],textureHeight:RT_SIZE()[1],color:0xffffff,clipBias:0.003,shader:REAL,multisample:2});
   mir.material.uniforms.tSm.value=SMUDGE;mir.getRenderTarget().stencilBuffer=true;mir.position.set(X,Y0+Hh/2,ZG);mir.rotation.y=Math.PI;scene.add(mir);   // facing into the room
   const ob=mir.onBeforeRender,_sv=[],LBX=new THREE.Box3(V(LAB.X0-1,-2,LAB.Z0-1),V(LAB.X1+1,LAB.H+2,LAB.Z1+1)),_bs=new THREE.Sphere();   // while the mirror takes its picture: nothing that's only on your own eyes, and your whole body, standing as the others see it (holes, stumps and all)
-  mir.onBeforeRender=function(...a){_sv.length=0;for(const o of camera.children){_sv.push(o,o.visible);o.visible=false}_sv.push(watch,watch.visible);watch.visible=false;
+  mir.onBeforeRender=function(...a){if(a[0].xr.isPresenting){if(seen===frame)return;seen=frame;if(frame&1)return;a[2]=a[0].xr.getCamera()}   // in a headset: one picture for both eyes, taken from between them, every other frame (the glass keeps the last one meanwhile): a quarter of the work
+    _sv.length=0;for(const o of camera.children){_sv.push(o,o.visible);o.visible=false}_sv.push(watch,watch.visible);watch.visible=false;
     for(const o of scene.children){if(!o.visible||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.frustumCulled===false||o===mir)continue;const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();   // the room is closed: whatever's wholly outside it can't be seen in the glass, so it isn't drawn for it
       _bs.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);if(!LBX.intersectsSphere(_bs)){_sv.push(o,true);o.visible=false}}
     const mine=me.root.visible&&!PDEATH;if(mine){_sv.push(me.body,me.body.visible);me.body.visible=true;me.root.traverse(o=>{if(o.userData.hull){_sv.push(o,o.visible);o.visible=true}});poseMe(false);me.setMouth(MIC.open)}
     try{ob.apply(this,a)}finally{for(let i=0;i<_sv.length;i+=2)_sv[i].visible=_sv[i+1];
       if(mine){poseMe(true);me.root.updateMatrixWorld(true);me.root.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.update()})}}};   // then back to your own view of your arms, before the rest of the frame is drawn
-  function step(dt){const {hw}=camPose(),near=LAB.inside(hw)&&Math.abs(hw.x-X)<16&&Math.abs(hw.z-ZG)<26;mir.visible=near;if(!near)return;
+  function step(dt){frame++;const {hw}=camPose(),near=LAB.inside(hw)&&Math.abs(hw.x-X)<16&&Math.abs(hw.z-ZG)<26;mir.visible=near;if(!near)return;
     const rt=mir.getRenderTarget(),[w,h]=RT_SIZE();if(rt.width!==w)rt.setSize(w,h)}   // sharper on a computer; lighter in a headset, where it's drawn once for each eye
   return {step,mir}})();
 
 // ---- our monkey's skeleton, 3x the size of a player, on a stand in the lobby: the monkey is see-through, every bone has its own shape and several bone colours
-const SKEL=(()=>{
+const _skc=new THREE.Vector3();const SKEL=(()=>{
   const SK_EYE={},SK_POS=V(8.5,0,101),SK_YAW=-Math.PI/2,STAND=0.16,SK_H=BASE.form===3?3*(NH+PM.me.top):1.68;   // shown three times a player's size
   LAB.solidBox(LAB.M.painted,SK_POS.x,STAND/2,SK_POS.z,1.9,STAND,1.9);LAB.SHADE.push([SK_POS.x,SK_POS.z,2.1,2.1,0.4]);addCol({min:V(SK_POS.x-0.5,STAND,SK_POS.z-0.5),max:V(SK_POS.x+0.5,STAND+SK_H,SK_POS.z+0.5)});
   const COL={b:0xe0cfa6,sh:0xcdb07a,j:0xf3ecda,v:0xbf9f70,c:0xa7a597,t:0xf7f3e8,tr:0xb08c58,sk:0xdac498,cr:0xbb9c6c,m:0xd2b98a,mu:0x9a1f1f,md:0x7a1518,tn:0xe4e1d6,lu:0xd8949a,ht:0x7a1a1d,hf:0xe0b858,ao:0xc4504c,pv:0x4d4078,pa:0x8a4f86,li:0x6a2117,gb:0x5a7a34,st:0xd39484,es:0xc77e72,ca:0xc6cfcc,tq:0xd8a49c,as:0xd6b9b4,br:0xd8aaa6,cb:0xc89896,bs:0xdcc3b4,sc:0xf1ede4,on:0xe8dcc4};   // bone, shaft, joint, vertebra, cartilage, tooth, tooth root, skull, crest, hand/foot
@@ -3792,7 +3826,8 @@ const SKEL=(()=>{
   canvas.addEventListener('mousedown',e=>{if(S.mode==='vr'||VIEW.mode==='ghost'&&false)return;if(document.pointerLockElement===canvas)_m2.set(0,0);else _m2.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
     ray.setFromCamera(_m2,camera);ray.far=8;const h=ray.intersectObjects(arrows)[0];if(h)press(h.object)});   // on a computer, click an arrow
   const was=[[false,false],[false,false]];
-  function step2(dt){if(FUR.G&&FUR.col!==myColor)recolorFur();   // you changed your colour
+  let skFar=null;function step2(dt){{const far=camera.getWorldPosition(_skc).distanceTo(SK_POS)>4.5;if(far!==skFar){skFar=far;for(const m of group.children)if(m.isMesh&&m.material===mat&&(m.userData.g0||m.geometry).attributes.position.count>3000){if(!m.userData.g0)m.userData.g0=m.geometry;m.geometry=far?lodGeo(m.userData.g0,0.0045):m.userData.g0}}}   // the big skeleton: a lighter copy unless you're close to it
+if(FUR.G&&FUR.col!==myColor)recolorFur();   // you changed your colour
     for(const a of arrows){a.userData.pulse=Math.max(0,a.userData.pulse-dt);a.scale.setScalar(1+a.userData.pulse*0.8)}
     if(S.mode!=='vr')return;for(let i=0;i<2;i++){const h=hands[i];arrows.forEach((a,k)=>{const near=h.active&&h.last.distanceTo(a.position)<0.14;if(near&&!was[i][k])press(a);was[i][k]=near})}}   // in VR, touch an arrow with your hand
   drawSign();
@@ -3801,7 +3836,7 @@ const SKEL=(()=>{
     const IM={},im=t=>IM[t]||(IM[t]=innerMat(t));   // each kind of tissue its own surface
     const g=new THREE.Group();g.position.set(0,-NH,0);g.visible=false;g.userData.inner=true;
     for(const m of group.children){if(!m.isMesh)continue;const part=m.userData.part;if(!T[part])continue;if(m.geometry.boundingSphere==null)m.geometry.computeBoundingSphere();if(part==='vessel'&&Math.abs(m.geometry.boundingSphere.center.x)>0.12)continue;   // arm vessels move with the arms: left out
-      const c=new THREE.Mesh(m.geometry,im(T[part]));c.userData.tissue=T[part];c.castShadow=false;g.add(c)}
+      const c=new THREE.Mesh(lodGeo(m.geometry,T[part]==='muscle'?0.0075:0.0045),im(T[part]));c.userData.tissue=T[part];c.castShadow=false;g.add(c)}
     INNER=g;if(NPC.G&&!NPC.G.inner){NPC.G.inner=INNER.clone();NPC.G.body.add(NPC.G.inner)}if(!me.inner){me.inner=INNER.clone();me.body.add(me.inner)}}
   // ---------- mould each group, then colour it: base bone colours, darker in the cracks and hollows, a little blotchy, with skull seams
   const group=new THREE.Group();group.userData.noPx=true;group.position.set(SK_POS.x,STAND,SK_POS.z);group.rotation.y=SK_YAW;group.scale.setScalar(3);scene.add(group);
@@ -4156,7 +4191,7 @@ renderer.setAnimationLoop((t,frame)=>{
   if(playing)DOORS.cross();DOORS.step(dt);rig.updateMatrixWorld(true);drawHands();pcFrame();
   const cw=camera.getWorldPosition(_cp);sky.position.copy(cw);pickArea(cw);hullsNearEyes(cw);LAB.step(dt,cw);OUT_T.value+=dt;rimLights();
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
-  WET.step(camera.getWorldPosition(_wetP),[rig,me.root]);DOORS.render();renderer.render(scene,camera);
+  WET.step(camera.getWorldPosition(_wetP),[rig,me.root,TUBE.mesh,bld,chk,stMesh]);DOORS.render();renderer.render(scene,camera);
 });
 {const B=document.querySelector('meta[name=grulla-build]')?.content;   // a newer copy on the site: out of VR it reloads at once; in VR it tells you, and updates when you leave
   const check=async()=>{if(!B||location.hostname!=='grullavr.github.io'||window.__newBuild)return;try{const r=await fetch(location.pathname+'?build='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-1023'}}),t=(await r.text()).slice(0,4000),m=t.match(/name="grulla-build" content="([^"]+)"/);
