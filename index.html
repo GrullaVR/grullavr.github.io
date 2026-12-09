@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="grulla-build" content="2026-12-02s">   <!-- a new value on every release: games left open see it and update themselves -->
+<meta name="grulla-build" content="2026-12-08c">   <!-- a new value on every release: games left open see it and update themselves -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grulla</title>
 <style>
@@ -584,7 +584,8 @@ const CLOUDS=(()=>{const texs=[],W=256,H=160;
     for(const c of list){c.x+=wind.x*3.5*c.sp*dt;c.z+=wind.z*3.5*c.sp*dt;   // drifting along
       if(c.x-p.x>R)c.x-=2*R;else if(c.x-p.x<-R)c.x+=2*R;if(c.z-p.z>R)c.z-=2*R;else if(c.z-p.z<-R)c.z+=2*R;   // gone too far: it comes round again on the other side
       for(const sp of c.parts){const o=sp.userData.o;sp.position.set(c.x+o[0],base+c.h+o[1],c.z+o[2])}}}
-  return {step,group,list}})();
+  function shift(X){for(const c of list){_cs.set(c.x,0,c.z).applyMatrix4(X);c.x=_cs.x;c.z=_cs.z}if(base!==null)base+=X.elements[13]}   // you went through a door: the sky you saw through it comes with you
+  const _cs=new THREE.Vector3();return {step,group,list,shift}})();
 
 await window.__LY?.(0.3);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The Grulla model: every player wears it in their chosen fur colour ---------- */
@@ -1134,6 +1135,7 @@ function stepRun(){const p=S.lastBody,now=performance.now()/1000;
   else{const cb=curBoard(),b=bestOf(cb);drawWatch(boardName(cb),b?'BEST '+fmtT(b):'READY','#ffffff')}}
 let curArea=null;
 function pickArea(p){let best=REG[0],bd=Infinity;for(const r of REG){const d=(p.x-r.c.x)**2+(p.z-r.c.z)**2;if(d<bd){bd=d;best=r}}   // sun, shadows and clouds follow you between areas
+  best=DOORS.sunArea(p)||best;   // indoors, by a door onto somewhere sunny: the sun's shadows are worked out over there, for the view through it
   if(best===curArea)return;curArea=best;sun.target.position.copy(best.c);sun.position.copy(sunDir).multiplyScalar(90).add(best.c);sun.target.updateMatrixWorld();
   renderer.shadowMap.needsUpdate=true;cloudMesh.position.set(best.c.x,0,best.c.z-28)}
 
@@ -1337,8 +1339,8 @@ function spectate(){const list=[...others.values()].filter(o=>o.init&&o.t&&o.t.v
   spect=f;if(!f)return false;
   rig.position.copy(f.h);rig.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(f.pitch,f.yaw,0);return true}
 
-/* ---------- Multiplayer: servers of up to 10 players; you see everyone in yours ---------- */
-const Q=new URLSearchParams(location.search),CAP=Math.min(10,Math.max(2,Number(Q.get('cap'))||10));   // ?cap= is only for testing
+/* ---------- Multiplayer: servers of up to 20 players. A server is one code for all its parts (the lab, the chart, ...): you see everyone in yours, wherever in it they are ---------- */
+const Q=new URLSearchParams(location.search),CAP=Math.min(20,Math.max(2,Number(Q.get('cap'))||20));   // ?cap= is only for testing
 const others=new Map(),net={kind:null,server:null,send:null,join:null,rooms:null,vrChanged:null,busy:false};
 const codeOk=c=>typeof c==='string'&&/^[A-Z0-9]{1,10}$/.test(c),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(let i=0;i<5;i++)s+=A[Math.floor(Math.random()*A.length)];return s}
@@ -1357,14 +1359,14 @@ function voiceAttach(id,k){voiceDrop(id);VOICE.calls.set(id,k);k._t=performance.
     const src=ac.createMediaStreamSource(st),g=ac.createGain(),pn=ac.createPanner();Object.assign(pn,{panningModel:'HRTF',distanceModel:'linear',refDistance:1,maxDistance:100,rolloffFactor:0});g.gain.value=0;
     src.connect(g).connect(pn).connect(ac.destination);VOICE.out.set(id,{k,st,el,src,g,pn,miss:0});drawScreen()});   // their voice, placed at their head
   k.on('close',()=>voiceDrop(id,k));k.on('error',()=>voiceDrop(id,k))}
-const _vf=V(),_vu=V(),_vp=V(),_vq=new THREE.Quaternion(),voiceVol=d=>Math.pow(Math.min(1,Math.max(0,1-(d-1.5)/22.5)),1.5);   // full voice within 1.5 m, about half at 10 m, faint at 20 m, silent past 24 m
+const _vf=V(),_vu=V(),_vp=V(),_vn=V(),_vq=new THREE.Quaternion(),voiceVol=d=>Math.pow(Math.min(1,Math.max(0,1-(d-1.5)/22.5)),1.5);   // full voice within 1.5 m, about half at 10 m, faint at 20 m, silent past 24 m
 function voiceStep(dt){const tx=voiceText();if(tx!==VOICE.text){VOICE.text=tx;drawScreen()}if(!ac||(!VOICE.out.size&&!VOICE.calls.size))return;
   const L=ac.listener,cp=camera.getWorldPosition(_vp);camera.getWorldQuaternion(_vq);_vf.set(0,0,-1).applyQuaternion(_vq);_vu.set(0,1,0).applyQuaternion(_vq);   // you hear from your own head, facing where you look
   if(L.positionX){L.positionX.value=cp.x;L.positionY.value=cp.y;L.positionZ.value=cp.z;L.forwardX.value=_vf.x;L.forwardY.value=_vf.y;L.forwardZ.value=_vf.z;L.upX.value=_vu.x;L.upY.value=_vu.y;L.upZ.value=_vu.z}
   else{L.setPosition(cp.x,cp.y,cp.z);L.setOrientation(_vf.x,_vf.y,_vf.z,_vu.x,_vu.y,_vu.z)}
   const now=performance.now();for(const [id,k] of VOICE.calls)if(!VOICE.out.has(id)&&now-k._t>12000)voiceDrop(id,k);   // a line that never got through: it is tried again
   for(const [id,o] of VOICE.out){const p=others.get(id);let v=0;
-    if(p&&p.init){o.miss=0;const h=p.h,d=h.distanceTo(cp);v=voiceVol(d);if(o.pn.positionX){o.pn.positionX.value=h.x;o.pn.positionY.value=h.y;o.pn.positionZ.value=h.z}else o.pn.setPosition(h.x,h.y,h.z)}
+    if(p&&p.init){o.miss=0;const h=DOORS.near(p.h,cp,_vn),d=h.distanceTo(cp);v=voiceVol(d)*(DOORS.via()?0.35+0.65*DOORS.open():1);if(o.pn.positionX){o.pn.positionX.value=h.x;o.pn.positionY.value=h.y;o.pn.positionZ.value=h.z}else o.pn.setPosition(h.x,h.y,h.z)}
     else if((o.miss+=dt)>10){voiceDrop(id);continue}   // someone not in your server: never heard
     o.g.gain.value+=(v-o.g.gain.value)*Math.min(1,dt*8)}}
 function voiceText(){if(net.kind==='room')return 'NO VOICE INSIDE CLAUDE';if(net.kind!=='peer')return '';if(!VOICE.send)return 'VOICE: CLICK TO START';if(MIC.denied)return 'NO MIC: YOU CAN LISTEN';return VOICE.muted?'MIC OFF':'VOICE ON'}
@@ -1378,14 +1380,21 @@ function nameTag(o,n){if(o.nm===n)return;o.nm=n;                  // a name floa
 const fv=a=>Array.isArray(a)&&a.length===3&&a.every(x=>typeof x==='number'&&x>=0&&x<=1)?a:null;   // a hand's finger bends, as sent
 const qv=a=>Array.isArray(a)&&a.length===4&&a.every(x=>typeof x==='number'&&isFinite(x)&&Math.abs(x)<=1.01)?a:null,_q1=new THREE.Quaternion();   // a hand's turn, as sent
 function onPose(id,d){                                  // what another player sends is untrusted: numbers, a colour and a plain name only
-  if(!d||typeof d!=='object'||typeof id!=='string')return;const v=[].concat(d.h,d.l,d.r,d.y,d.p);
-  if(v.length!==11||v.some(x=>typeof x!=='number'||!isFinite(x)||Math.abs(x)>1e4))return;
+  if(!d||typeof d!=='object'||typeof id!=='string')return false;const v=[].concat(d.h,d.l,d.r,d.y,d.p);
+  if(v.length!==11||v.some(x=>typeof x!=='number'||!isFinite(x)||Math.abs(x)>1e4))return false;
   const col=Number.isInteger(d.c)&&d.c>=0&&d.c<=0xffffff?d.c:FURS[0];
   let o=others.get(id);if(!o){const G=slimArms(makeGorilla(BASE.fur,PLAYER_Q));G.root.traverse(m=>m.layers.enable(5));scene.add(G.root);o=Object.assign(G,{t:null,seen:0,h:V(),l:V(),r:V(),yaw:0,pitch:0,init:false,nm:null,tag:null});others.set(id,o);net.voiceSync?.()}
-  o.t=d;o.tm=typeof d.m==='number'&&d.m>=0&&d.m<=1?d.m:0;o.tq=[qv(d.lq),qv(d.rq)];o.tf=[fv(d.lf),fv(d.rf)];o.setColor(col);nameTag(o,cleanName(d.n)||'MONKE');o.root.visible=d.v===1;o.seen=performance.now()}   // computer players are invisible spectators
+  o.t=d;o.tm=typeof d.m==='number'&&d.m>=0&&d.m<=1?d.m:0;o.tq=[qv(d.lq),qv(d.rq)];o.tf=[fv(d.lf),fv(d.rf)];o.setColor(col);nameTag(o,cleanName(d.n)||'MONKE');o.root.visible=d.v===1;o.seen=performance.now();return true}   // computer players are invisible spectators
 function myPose(){const {hw,yaw,pitch}=camPose(),r=x=>Math.round(x*1000)/1000,a=p=>[r(p.x),r(p.y),r(p.z)];
   const q4=q=>q?[r(q.x),r(q.y),r(q.z),r(q.w)]:null;
   return {h:a(hw),y:r(yaw),p:r(pitch),l:a(handPos(0,hw)),r:a(handPos(1,hw)),lq:q4(handQ(0)),rq:q4(handQ(1)),lf:(me.arms[0].curl||RELAX).map(x=>Math.round(x*100)/100),rf:(me.arms[1].curl||RELAX).map(x=>Math.round(x*100)/100),c:myColor,n:myName,v:S.mode==='vr'?1:0,m:Math.round(MIC.open*100)/100}}
+const POSE=(()=>{   // a player's moves, packed small for passing on: whole millimetres (the hands measured from the head), thousandths, hundredths
+  const k=x=>Math.round(x*1000),q=a=>{a=qv(a);return a?a.map(k):[0,0,0,0]},f=a=>(fv(a)||RELAX).map(x=>Math.round(x*100));
+  const pack=d=>{const h=d.h;return [k(h[0]),k(h[1]),k(h[2]),k(d.y),k(d.p),k(d.l[0]-h[0]),k(d.l[1]-h[1]),k(d.l[2]-h[2]),k(d.r[0]-h[0]),k(d.r[1]-h[1]),k(d.r[2]-h[2]),...q(d.lq),...q(d.rq),...f(d.lf),...f(d.rf),d.v===1?1:0,Math.round(Math.min(1,Math.max(0,+d.m||0))*100)]};
+  function unpack(e,cn){if(e.length!==28&&e.length!==30)return null;for(let i=0;i<28;i++)if(typeof e[i]!=='number'||!isFinite(e[i]))return null;
+    const m=i=>e[i]/1000,h=[m(1),m(2),m(3)],qq=i=>e[i]||e[i+1]||e[i+2]||e[i+3]?[m(i),m(i+1),m(i+2),m(i+3)]:null,ff=i=>[e[i]/100,e[i+1]/100,e[i+2]/100];
+    return {h,y:m(4),p:m(5),l:[h[0]+m(6),h[1]+m(7),h[2]+m(8)],r:[h[0]+m(9),h[1]+m(10),h[2]+m(11)],lq:qq(12),rq:qq(16),lf:ff(20),rf:ff(23),v:e[26],m:e[27]/100,c:cn[0],n:typeof cn[1]==='string'?cn[1]:''}}
+  return {pack,unpack}})();
 const _t1=V(),_t2=V();
 function updateOthers(dt){const now=performance.now(),k=1-Math.exp(-dt*14);
   for(const [id,o] of others){if(net.kind!=='room'&&now-o.seen>4000){removeOther(id);continue}const t=o.t;if(!t)continue;
@@ -1394,7 +1403,7 @@ function updateOthers(dt){const now=performance.now(),k=1-Math.exp(-dt*14);
     o.yaw+=(Math.atan2(Math.sin(t.y-o.yaw),Math.cos(t.y-o.yaw)))*k;o.pitch+=(t.p-o.pitch)*k;
     if(!o.hq){o.hq=[new THREE.Quaternion(),new THREE.Quaternion()];o.hqOn=[false,false]}   // their hands' turn, smoothed
     for(let i=0;i<2;i++){const a=o.tq&&o.tq[i];if(!a){o.hqOn[i]=false;continue}_q1.set(a[0],a[1],a[2],a[3]).normalize();if(o.hqOn[i])o.hq[i].slerp(_q1,k);else{o.hq[i].copy(_q1);o.hqOn[i]=true}}
-    poseGorilla(o,o.h,o.yaw+Math.PI,o.pitch,o.l,o.r,o===spect,o.hqOn[0]?o.hq[0]:null,o.hqOn[1]?o.hq[1]:null);o.setFur(o.h.distanceTo(camera.getWorldPosition(_t1))<6);
+    poseGorilla(o,o.h,o.yaw+Math.PI,o.pitch,o.l,o.r,o===spect,o.hqOn[0]?o.hq[0]:null,o.hqOn[1]?o.hq[1]:null);o.setFur(DOORS.dist(o.h,camera.getWorldPosition(_t1))<6);
     if(!o.fc)o.fc=[[...RELAX],[...RELAX]];for(let i=0;i<2;i++){const f=o.tf&&o.tf[i]||RELAX;for(let j=0;j<3;j++)o.fc[i][j]+=(f[j]-o.fc[i][j])*k;setCurl(o.arms[i].hand,o.fc[i])}   // and their fingers bend
     o.mo=(o.mo||0)+((o.tm||0)-(o.mo||0))*Math.min(1,k*1.6);o.setMouth(o.mo);   // their mouth opens when they're loud
     if(o.tag)o.tag.position.set(o.h.x,o.h.y+0.34,o.h.z)}}
@@ -1436,7 +1445,7 @@ const PEER_OPT=(()=>{const m=(Q.get('peer')||'').match(/^([a-z0-9.-]+):(\d+)$/i)
 function loadPeerJS(){return new Promise(res=>{if(window.Peer)return res(true);const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
   sc.onload=()=>res(!!window.Peer);sc.onerror=()=>res(false);document.head.appendChild(sc)})}
 async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
-  const NETV='grulla3',LIST=NETV+'-list-1',SID=c=>NETV+'-srv-'+c.toLowerCase(),   // (a new NETV when the way games talk changes: older copies stay in their own network)
+  const NETV='grulla4',LIST=NETV+'-list-1',SID=c=>NETV+'-srv-'+c.toLowerCase(),   // (a new NETV when the way games talk changes: older copies stay in their own network)
     members=new Map(),dirRooms=new Map(),waits=new Map();
   let client=null,host=null,toHost=null,dir=null,toDir=null,dirBusy=false,q=0;
   const mk=id=>id?new window.Peer(id,PEER_OPT):new window.Peer(PEER_OPT),watched=new Set();
@@ -1451,25 +1460,39 @@ async function peerNet(){if(!await loadPeerJS())return false;net.kind='peer';
     try{c=client.connect(id,{reliable:false,serialization:'json'})}catch(e){return fin(null)}c.on('open',()=>fin(watch(c)));c.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),12000)});
   const hello=c=>new Promise(res=>{let done=false;                 // ask to come in: its keeper says welcome, or full
     const fin=v=>{if(done)return;done=true;clearInterval(iv);clearTimeout(t);c.off('data',on);c.off('close',cl);res(v)};
-    const on=d=>{if(d&&d.t==='full')fin('full');else if(d&&(d.t==='welcome'||d.pose))fin('ok')},cl=()=>fin('error');c.on('data',on);c.on('close',cl);
+    const on=d=>{if(d&&d.t==='full')fin('full');else if(d&&(d.t==='welcome'||d.pose||d.t==='P'))fin('ok')},cl=()=>fin('error');c.on('data',on);c.on('close',cl);
     const say=()=>{try{c.send({t:'hello'})}catch(e){}};say();const iv=setInterval(say,400),t=setTimeout(()=>fin('error'),4000)});
   function report(){if(!host||!net.server)return;const n=1+members.size,vr=(S.mode==='vr'?1:0)+[...members.values()].reduce((a,m)=>a+m.v,0);
     if(dir)dirRooms.set(net.server,{n,vr,t:Date.now()});else if(toDir&&toDir.open)try{toDir.send({t:'hb',code:net.server,n,vr})}catch(e){}}
   function leave(){if(host){const h=host;host=null;members.clear();setTimeout(()=>{try{h.destroy()}catch(e){}},50);
       if(dir)dirRooms.delete(net.server);else if(toDir&&toDir.open)try{toDir.send({t:'bye',code:net.server})}catch(e){}}
     if(toHost){const c=toHost;toHost=null;try{c.close()}catch(e){}}clearOthers();net.send=null}
-  function keep(h,code){host=h;net.server=code;h.on('call',answer);net.send=d=>{for(const m of members.values())if(m.c.open)m.c.send({pose:d})};   // you keep this server
+  function keep(h,code){host=h;net.server=code;h.on('call',answer);   // you keep this server: everyone's moves come to you, and you pass them on, bundled, to whoever needs them
+    let nk=0,rv=0,tk=0;const self={k:0,last:null,cn:null,at:V(),seq:0,v:0},roster=()=>[...members.entries()].map(([id,m])=>[m.k,id]);
+    const want=(R,P)=>{if(!P.last)return false;if(P.v===0)return P.seq%10===0;const d=DOORS.dist(R.at,P.at);return d<15||P.seq%(d<45?2:d<160?4:10)===0};   // every move for those near you (or just through a door), fewer the further off; computer players, who can't be seen, now and then
+    function flush(R){const dc=R.c.dataChannel;if(!R.pend.size||!R.c.open||dc&&dc.bufferedAmount>262144)return;const now=performance.now(),young=now-R.joined<3000,p=[];   // one bundle of whatever's new (a slow line: it waits, and the newest moves replace the old)
+      for(const P of R.pend.values()){const e=[P.k,...P.last];if(young||!R.known.has(P.k)){e.push(P.cn[0],P.cn[1]);if(!young)R.known.add(P.k)}p.push(e)}
+      R.pend.clear();R.sent=now;const msg={t:'P',p};if(young||R.rv!==rv){msg.r=roster();R.rv=rv}try{R.c.send(msg)}catch(e){}}
+    function offer(P){const now=performance.now();for(const R of members.values())if(R!==P&&want(R,P)){R.pend.set(P.k,P);if(now-R.sent>=40)flush(R)}}   // nobody gets more than one bundle every 40 ms
+    function note(P,d){if(!P.cn||P.cn[0]!==d.c||P.cn[1]!==d.n){P.cn=[d.c,d.n];for(const R of members.values())R.known.delete(P.k)}P.last=POSE.pack(d);P.at.set(d.h[0],d.h[1],d.h[2]);P.v=d.v===1?1:0;P.seq++}
+    net.send=d=>{note(self,d);offer(self)};
+    const iv=setInterval(()=>{if(host!==h)return clearInterval(iv);const now=performance.now();for(const R of members.values())if(now-R.sent>=40)flush(R);   // anything still waiting goes out
+      if(++tk%40===0){rv++;for(const R of members.values())R.known.clear()}},50);   // and every couple of seconds, everyone's names, colours and who's who again
     h.on('connection',c=>{watch(c);
       c.on('data',d=>{if(host!==h||!d||typeof d!=='object')return;
-        if(d.t==='hello'){if(!members.has(c.peer)){if(members.size+1>=CAP){try{c.send({t:'full'})}catch(e){}setTimeout(()=>{try{c.close()}catch(e){}},600);return}members.set(c.peer,{c,v:0});report()}
+        if(d.t==='hello'){if(!members.has(c.peer)){if(members.size+1>=CAP){try{c.send({t:'full'})}catch(e){}setTimeout(()=>{try{c.close()}catch(e){}},600);return}
+            members.set(c.peer,{c,k:++nk,v:0,last:null,cn:null,at:V(),seq:0,pend:new Map(),known:new Set(),sent:0,joined:performance.now(),rv:-1});rv++;report()}
           try{c.send({t:'welcome'})}catch(e){}return}
-        const m=members.get(c.peer);if(!m||!d.pose)return;m.v=d.pose.v===1?1:0;onPose(c.peer,d.pose);
-        for(const [k,o] of members)if(k!==c.peer&&o.c.open)o.c.send({id:c.peer,pose:d.pose})});   // pass each player's moves on to the rest
-      c.on('close',()=>{if(host===h&&members.delete(c.peer)){removeOther(c.peer);for(const o of members.values())if(o.c.open)o.c.send({t:'left',id:c.peer});report()}});
+        const m=members.get(c.peer);if(!m||!d.pose||!onPose(c.peer,d.pose))return;note(m,d.pose);offer(m)});   // a player's moves: shown here, and passed on
+      c.on('close',()=>{const m=members.get(c.peer);if(host===h&&m&&members.delete(c.peer)){rv++;for(const R of members.values())R.pend.delete(m.k);removeOther(c.peer);for(const o of members.values())if(o.c.open)try{o.c.send({t:'left',id:c.peer})}catch(e){}report()}});
       c.on('error',()=>{})});
     h.on('disconnected',()=>{if(host===h)try{h.reconnect()}catch(e){}});h.on('error',()=>{});report()}
   function inside(c,code){toHost=c;net.server=code;net.send=d=>{if(c.open)c.send({pose:d})};   // you are a guest in this server
+    const who=new Map(),cns=new Map();   // the keeper's short numbers for the players, and their colours and names
     c.on('data',d=>{if(toHost!==c||!d||typeof d!=='object')return;if(d.t==='left'){if(typeof d.id==='string')removeOther(d.id);return}
+      if(d.t==='P'){if(Array.isArray(d.r)){who.clear();for(const x of d.r)if(Array.isArray(x)&&Number.isInteger(x[0])&&typeof x[1]==='string'&&x[1].length<100)who.set(x[0],x[1])}
+        if(Array.isArray(d.p))for(const e of d.p){if(!Array.isArray(e)||!Number.isInteger(e[0]))continue;const id=e[0]===0?c.peer:who.get(e[0]);if(!id)continue;   // a bundle of the others' moves
+          if(e.length===30)cns.set(e[0],[e[28],e[29]]);const cn=cns.get(e[0]),pose=cn&&POSE.unpack(e,cn);if(pose)onPose(id,pose)}return}
       if(d.pose)onPose(typeof d.id==='string'?d.id:c.peer,d.pose)});
     c.on('close',()=>{if(toHost!==c)return;toHost=null;net.send=null;clearOthers();   // its keeper left: someone else takes over and the rest reconnect
       let tries=0;const again=async()=>{if(net.server!==code||toHost||host)return;
@@ -1621,8 +1644,8 @@ function drawScreen(){const g=scv.getContext('2d'),blink=Math.floor(performance.
     T('HOLD THE RANDOM KEY DOWN FOR 1 SECOND',X0,320,WH,20,'left',X1-X0);T('IT TAKES YOU TO A SERVER WITH PLAYERS, PICKED AT RANDOM',X0,356,DIM,20,'left',X1-X0);T('NOBODY ELSE ON? IT OPENS A NEW SERVER FOR YOU',X0,392,DIM,20,'left',X1-X0)}
   else if(page==='CODE'){T('JOIN BY CODE',MID,112,RE,34,'center');   // the code you're typing: ten boxes
     for(let j=0;j<10;j++){const x=MID-240+j*48,ch=PCS.buf[j]||'',cur=j===PCS.buf.length&&blink;ring(x,160,40,54,ch?WH:RE,2);if(ch)T(ch,x+20,187,WH,28,'center');else if(cur)box(x+10,200,20,4,RE)}
-    row('SERVER',YE,268,net.server||(net.denied?'OFFLINE':'CONNECTING...'));row('PLAYERS',YE,318,net.server?`${others.size+1}/${CAP}`:'-');
-    T('TYPE ANY CODE, 1 TO 10 LETTERS OR NUMBERS, THEN ENTER',X0,400,WH,19,'left',X1-X0);T('NOBODY THERE YET? YOU OPEN IT AND FRIENDS CAN JOIN',X0,432,RE,19,'left',X1-X0);T('ENTER WITH NO CODE: A RANDOM SERVER',X0,464,DIM,19,'left',X1-X0)}
+    row('SERVER',YE,268,net.server||(net.denied?'OFFLINE':'CONNECTING...'));row('PLAYERS',YE,318,net.server?`${others.size+1}/${CAP}`:'-');row('WHERE',YE,368,net.server?DOORS.where():'-',WH,22);   // how many are in each part of this server
+    T('TYPE ANY CODE, 1 TO 10 LETTERS OR NUMBERS, THEN ENTER',X0,420,WH,19,'left',X1-X0);T('NOBODY THERE YET? YOU OPEN IT AND FRIENDS CAN JOIN',X0,452,RE,19,'left',X1-X0);T('ENTER WITH NO CODE: A RANDOM SERVER',X0,484,DIM,19,'left',X1-X0)}
   if(PCS.msg){ring(24,532,976,58,YE,3);T(PCS.msg,512,561,YE,24,'center',930)}else T('UP/DOWN: PICK    LEFT/RIGHT: CHANGE    ENTER: NEXT',512,561,'#6a6a6a',18,'center',940)   // the latest news, or the keys to use
   for(let y=0;y<H;y+=3){g.fillStyle='rgba(0,0,0,0.22)';g.fillRect(0,y,W,1)}   // faint lines across, like an old tube screen
   const vg=g.createRadialGradient(W/2,H/2,H*0.35,W/2,H/2,W*0.62);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,0.55)');g.fillStyle=vg;g.fillRect(0,0,W,H);   // darker toward the corners
@@ -1725,6 +1748,7 @@ addEventListener('blur',()=>{S.keys={}});
 
 await window.__LY?.(0.58);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The lab: the lobby you start in. Kept simple: plain colours, clean shapes, lit like the rest of the game ---------- */
+const DOOR={W:2.0,T:2.6,D:0.2,X:[-7.55,-0.45],Z:134,wm:null};   // the doors off the hallway's two rooms: the doorway's width and height, each side's share of its depth (half the wall), where along the rooms' far wall, that wall
 const LAB=(()=>{
   const X0=-12,X1=12,Z0=84,Z1=116,H=3.8;
   const PORTAL_MAT=new THREE.ShaderMaterial({uniforms:{t:{value:0}},side:THREE.DoubleSide,   // the portal: a slow whirl of light
@@ -1778,9 +1802,10 @@ const LAB=(()=>{
   const solidBox=(mat,x,y,z,sx,sy,sz)=>{box(mat,x,y,z,sx,sy,sz);return col(x-sx/2,y-sy/2,z-sz/2,x+sx/2,y+sy/2,z+sz/2)};
   const SHADE=[];
   // ---------- the room: floor, two-tone walls, ceiling with light panels
-  const FL=col(X0-1,-1,Z0-1,X1+1,0,Z1+1);col(X0-0.4,0,Z0-0.4,X0,H+0.5,Z1+0.4);col(X1,0,Z0-0.4,X1+0.4,H+0.5,Z1+0.4);col(X0-0.4,0,Z0-0.4,X1+0.4,H+0.5,Z0);col(X0-0.4,0,Z1,X1+0.4,H+0.5,Z1+0.4);col(X0-1,H,Z0-1,X1+1,H+1,Z1+1);
+  const FL=col(X0-1,-1,Z0-1,X1+1,0,Z1+1);col(X0-0.4,0,Z0-0.4,X0,H+0.5,Z1+0.4);col(X1,0,Z0-0.4,X1+0.4,H+0.5,Z1+0.4);col(X0-0.4,0,Z0-0.4,X1+0.4,H+0.5,Z0);col(X0-0.4,0,Z1,-5.2,H+0.5,Z1+0.4);col(-2.8,0,Z1,X1+0.4,H+0.5,Z1+0.4);col(-5.2,2.6,Z1,-2.8,H+0.5,Z1+0.4);col(X0-1,H,Z0-1,X1+1,H+1,Z1+1);   // the south wall has the exit in it
   {const fg=new THREE.PlaneGeometry(X1-X0,Z1-Z0);fg.rotateX(-Math.PI/2);put(fg,M.floor,(X0+X1)/2,0,(Z0+Z1)/2);const cg=new THREE.PlaneGeometry(X1-X0,Z1-Z0);cg.rotateX(Math.PI/2);put(cg,concrete(L(0xffffff,{map:CEILTEX})),(X0+X1)/2,H,(Z0+Z1)/2);
-    for(const [x,z,ry,Lw] of [[X0,(Z0+Z1)/2,Math.PI/2,Z1-Z0],[X1,(Z0+Z1)/2,-Math.PI/2,Z1-Z0],[(X0+X1)/2,Z0,0,X1-X0],[(X0+X1)/2,Z1,Math.PI,X1-X0]])put(PLANE,concrete(L(0xffffff,{map:wallTex(Lw)})),x,H/2,z,0,ry,0,Lw,H,1)}   // each wall its own
+    for(const [x,z,ry,Lw] of [[X0,(Z0+Z1)/2,Math.PI/2,Z1-Z0],[X1,(Z0+Z1)/2,-Math.PI/2,Z1-Z0],[(X0+X1)/2,Z0,0,X1-X0],[(X0+(-5.2))/2,Z1,Math.PI,-5.2-X0],[(-2.8+X1)/2,Z1,Math.PI,X1+2.8]])put(PLANE,concrete(L(0xffffff,{map:wallTex(Lw)})),x,H/2,z,0,ry,0,Lw,H,1);   // each wall its own (the south one either side of the exit)
+    put(PLANE,concrete(L(0xffffff,{map:wallTex(2.4)})),-4,(2.6+H)/2,Z1,0,Math.PI,0,2.4,H-2.6,1)}   // and over the exit
   let CELL_LAMP=null;for(let i=0;i<4;i++)for(let j=0;j<5;j++){const x=[-8,-2.5,3,8.5][i],z=88+j*6,on=[[8.5,88],[3,112],[-2.5,100],[-2.5,94],[-8,106],[8.5,106],[3,100],[3,88],[-8,94],[8.5,112],[-2.5,112],[-8,100]].some(([a,b])=>a===x&&b===z);box(M.painted,x,H-0.03,z,1.24,0.06,0.64);   // light panels: some still work
     if(x===8.5&&z===88){const m=new THREE.Mesh(PLANE,new THREE.MeshBasicMaterial({color:0xf6fbff}));m.scale.set(1.12,0.52,1);m.rotation.x=Math.PI/2;m.position.set(x,H-0.061,z);scene.add(m);CELL_LAMP=m.material}else put(PLANE,on?M.lamp:M.deadLamp,x,H-0.061,z,Math.PI/2,0,0,1.12,0.52,1)}
   const AMBER=[];
@@ -1824,8 +1849,30 @@ const LAB=(()=>{
   function bench(x,z){solidBox(M.cab,x,0.44,z,2.9,0.88,0.82);box(M.resin,x,0.9,z,3.0,0.04,0.9);col(x-1.5,0.88,z-0.45,x+1.5,0.92,z+0.45)}
   bench(-1.2,101.2);bench(-1.2,97.4);
   {const x=-11.7,z=100;for(const dz of [-0.9,0.9])box(M.steel,x,1.1,z+dz,0.44,2.2,0.04);for(let k=0;k<5;k++)box(M.steel,x,0.12+k*0.5,z,0.44,0.025,1.84);col(x-0.25,0,z-0.95,x+0.25,2.25,z+0.95)}
-  box(M.teal,-4.6,1.3,Z1-0.03,1.16,2.6,0.04);box(M.teal,-3.4,1.3,Z1-0.03,1.16,2.6,0.04);box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ffffff',0.6,0.24);ex.position.set(-4,3.0,Z1-0.02);ex.rotation.y=Math.PI;scene.add(ex)}
-  put(BOX,M.col,0,H/2+0.25,(Z0+Z1)/2,0,0,0,X1-X0+1.2,H+0.9,Z1-Z0+1.2);   // the building, seen from outside
+  box(M.teal,-5.16,1.3,Z1+0.4+0.58,0.04,2.6,1.16);box(M.teal,-2.84,1.3,Z1+0.4+0.58,0.04,2.6,1.16);   // the exit's two doors, swung open into the hallway
+box(M.dark,-4,2.65,Z1-0.03,2.5,0.1,0.06);{const ex=labSign('EXIT','#1e7a3a','#ffffff',0.6,0.24);ex.position.set(-4,3.0,Z1-0.02);ex.rotation.y=Math.PI;scene.add(ex)}
+  put(BOX,M.col,X0-0.35,H/2+0.25,(Z0+Z1)/2,0,0,0,0.5,H+0.9,Z1-Z0+1.2);put(BOX,M.col,X1+0.35,H/2+0.25,(Z0+Z1)/2,0,0,0,0.5,H+0.9,Z1-Z0+1.2);put(BOX,M.col,0,H/2+0.25,Z0-0.35,0,0,0,X1-X0+1.2,H+0.9,0.5);put(BOX,M.col,0,H+0.45,(Z0+Z1)/2,0,0,0,X1-X0+1.2,0.5,Z1-Z0+1.2);   // the building, seen from outside (walls and roof; the hallway joins on at the south)
+  {// ---------- through the exit: a hallway, and at its end it splits into two rooms
+    const HX0=-5.6,HX1=-2.4,HZ1=126,RX0=-11,RX1=3,RZ1=134,DZ=127,DV0=-4.1,DV1=-3.9;   // the hallway's sides and end; the rooms' outer walls; the wall between them, from DZ back
+    const WM=concrete(L(0xb3b0a8)),FM=concrete(L(0x9d9a92)),CM=concrete(L(0xaeaca6));
+    const wp=(x0,z0,x1,z1,nx,nz,y0=0,y1=H)=>{const Lw=Math.hypot(x1-x0,z1-z0);put(PLANE,WM,(x0+x1)/2,(y0+y1)/2,(z0+z1)/2,0,Math.atan2(nx,nz),0,Lw,y1-y0,1)};   // a wall, facing (nx,nz)
+    const fl=(x0,z0,x1,z1)=>{put(PLANE,FM,(x0+x1)/2,0,(z0+z1)/2,-Math.PI/2,0,0,x1-x0,z1-z0,1);put(PLANE,CM,(x0+x1)/2,H,(z0+z1)/2,Math.PI/2,0,0,x1-x0,z1-z0,1)};   // floor and ceiling
+    const bd=(x0,z0,x1,z1,nx,nz)=>{const Lw=Math.hypot(x1-x0,z1-z0),cx=(x0+x1)/2+nx*0.016,cz=(z0+z1)/2+nz*0.016,ry=Math.atan2(nx,nz);   // the lab's green band, yellow line, skirting and teal light, carried on
+      put(BOX,M.paint,cx,0.62,cz,0,ry,0,Lw,1.24,0.03);put(BOX,M.yellow,cx+nx*0.004,1.27,cz+nz*0.004,0,ry,0,Lw,0.07,0.03);put(BOX,M.dark,cx+nx*0.006,0.06,cz+nz*0.006,0,ry,0,Lw,0.12,0.03);put(BOX,M.glow,cx+nx*0.01,H-0.12,cz+nz*0.01,0,ry,0,Lw,0.035,0.02)};
+    const both=(x0,z0,x1,z1,nx,nz)=>{wp(x0,z0,x1,z1,nx,nz);bd(x0,z0,x1,z1,nx,nz)};
+    wp(-5.2,Z1,-5.2,Z1+0.4,1,0,0,2.6);wp(-2.8,Z1,-2.8,Z1+0.4,-1,0,0,2.6);put(PLANE,WM,-4,2.6,Z1+0.2,Math.PI/2,0,0,2.4,0.4,1);   // the doorway's sides and top, through the wall
+    wp(HX0,Z1+0.4,-5.2,Z1+0.4,0,1);wp(-2.8,Z1+0.4,HX1,Z1+0.4,0,1);wp(-5.2,Z1+0.4,-2.8,Z1+0.4,0,1,2.6,H);   // the back of the lab's wall, seen from the hallway
+    fl(HX0,Z1,HX1,HZ1);both(HX0,Z1+0.4,HX0,HZ1,1,0);both(HX1,Z1+0.4,HX1,HZ1,-1,0);   // the hallway
+    fl(RX0,HZ1,RX1,RZ1);both(RX0,HZ1,HX0,HZ1,0,1);both(HX1,HZ1,RX1,HZ1,0,1);both(RX0,HZ1,RX0,RZ1,1,0);both(RX1,HZ1,RX1,RZ1,-1,0);   // the rooms' outer walls
+    DOOR.wm=WM;{const e=[RX0];for(const c of DOOR.X)e.push(c-DOOR.W/2,c+DOOR.W/2);e.push(RX1);   // the far wall, with a doorway in the middle of each room (the doors themselves come later)
+      for(let i=0;i+1<e.length;i++){const a=e[i],b=e[i+1];
+        if(i%2===0){both(a,RZ1,b,RZ1,0,-1);col(i?a:RX0-0.4,0,RZ1,i+2<e.length?b:RX1+0.4,H+0.5,RZ1+0.4)}   // wall beside the doorways
+        else{wp(a,RZ1,b,RZ1,0,-1,DOOR.T,H);put(BOX,M.glow,(a+b)/2,H-0.12,RZ1-0.026,0,0,0,b-a,0.035,0.02);col(a,DOOR.T,RZ1,b,H+0.5,RZ1+0.4)}}}   // over a doorway: the wall and its teal light
+    both(DV0,DZ,DV0,RZ1,-1,0);both(DV1,DZ,DV1,RZ1,1,0);wp(DV0,DZ,DV1,DZ,0,-1);put(BOX,M.dark,(DV0+DV1)/2,0.06,DZ-0.006,0,0,0,DV1-DV0,0.12,0.012);   // the wall between the two rooms
+    for(let z=Z1+2.4;z<HZ1-0.5;z+=3.2)put(BOX,M.lamp,(HX0+HX1)/2,H-0.02,z,0,0,0,0.9,0.03,0.5);for(const x of [-7.6,-0.4])for(const z of [129,132])put(BOX,M.lamp,x,H-0.02,z,0,0,0,1.2,0.03,0.6);   // light panels in the ceiling
+    col(HX0-0.4,-1,Z1,HX1+0.4,0,HZ1);col(RX0-0.4,-1,HZ1-0.4,RX1+0.4,0,RZ1+0.4);col(HX0-0.4,H,Z1,RX1+0.4,H+1,RZ1+0.4);col(RX0-0.4,H,HZ1-0.4,RX1+0.4,H+1,RZ1+0.4);   // floors and ceilings
+    col(HX0-0.4,0,Z1+0.4,HX0,H+0.5,HZ1);col(HX1,0,Z1+0.4,HX1+0.4,H+0.5,HZ1);col(RX0-0.4,0,HZ1-0.4,HX0,H+0.5,HZ1);col(HX1,0,HZ1-0.4,RX1+0.4,H+0.5,HZ1);   // walls you can climb
+    col(RX0-0.4,0,HZ1,RX0,H+0.5,RZ1+0.4);col(RX1,0,HZ1,RX1+0.4,H+0.5,RZ1+0.4);col(DV0,0,DZ,DV1,H+0.5,RZ1)}
   // the terminal's desk and screen casing (the keys and screen come from the computer's own code)
   {const pb=(fn,mat,u,y,v,du,h,dv)=>{const [x,z]=pcW(u,v),ax=Math.abs(PC.f[0])>0.5;fn(mat,x,y,z,ax?du:dv,h,ax?dv:du)};const TW=L(0x9aa1a7);Object.assign(TW.userData,{pxLayer:1,pxAmtSet:0.6});pb(solidBox,TW,0.16,PC.top-0.02,0,1.0,0.04,1.8);for(const u of [-0.29,0.61])for(const v of [-0.84,0.84])pb(box,TW,u,(PC.top-0.04)/2,v,0.05,PC.top-0.04,0.05);   // a plain metal table on four legs
     pb(box,TW,0.16,PC.top-0.07,0,0.9,0.06,1.7)}   // the rail under its top
@@ -1835,18 +1882,160 @@ const LAB=(()=>{
     m.receiveShadow=mat===M.floor||mat===M.col;m.castShadow=false;if(mat.transparent)m.renderOrder=2;scene.add(m)}PARTS.clear()}
   const LT=[[0xc4fff1,12,15,8.5,3.5,88],[0xfff0da,11,16,3,3.5,112],[0xf4f8ff,12,17,-2.5,3.5,100],[0x45f0e0,6,9,-6,1.5,87.4]].map(([c,I,d,x,y,z])=>{const l=new THREE.PointLight(c,0,d,2);l.position.set(x,y,z);l.userData.I=I;scene.add(l);return l});   // the cell's light, the one where you start, the middle, the portal
   const hemi=scene.children.find(o=>o.isHemisphereLight),OUT={far:camera.far,fc:scene.fog.color.clone(),fn:scene.fog.near,ff:scene.fog.far,hi:hemi.intensity,hc:hemi.color.clone(),hg:hemi.groundColor.clone(),sun:sun.intensity};
-  const inside=p=>p.x>X0-0.5&&p.x<X1+0.5&&p.z>Z0-0.5&&p.z<Z1+0.5&&p.y<H+1;let t=0,zone=null,flick=1,ft=0;
-  function setZone(lab){if(lab===zone)return;zone=lab;   // inside: no sun, a softer cooler light, a little haze; outside: as it was
-    camera.far=lab==='hotel'?90:OUT.far;camera.updateProjectionMatrix();
+  const inside=p=>p.y<H+1&&(p.x>X0-0.5&&p.x<X1+0.5&&p.z>Z0-0.5&&p.z<Z1+0.5||p.x>-11.5&&p.x<3.5&&p.z>=Z1+0.5&&p.z<134.5);   // the lab, and the hallway and rooms through its exit
+  let t=0,zone=null,flick=1,ft=0;
+  let lt3=1;
+  function look(lab){   // a place's own light and haze (the doors borrow this for a moment, to show the place they lead to as it really is)
     if(lab==='hotel'){scene.fog.color.set(0x3a2818);scene.fog.near=14;scene.fog.far=80;hemi.intensity=1.3;hemi.color.set(0xfff2dc);hemi.groundColor.set(0x7a5a40);sun.intensity=0}   // the hotel: warm and rich, a little haze
     else if(lab){scene.fog.color.set(0x4a585c);scene.fog.near=18;scene.fog.far=90;hemi.intensity=1.45;hemi.color.set(0xeef4f5);hemi.groundColor.set(0x8a8478);sun.intensity=0}
-    else{scene.fog.color.copy(OUT.fc);scene.fog.near=OUT.fn;scene.fog.far=OUT.ff;hemi.intensity=OUT.hi;hemi.color.copy(OUT.hc);hemi.groundColor.copy(OUT.hg);sun.intensity=OUT.sun;for(const l of LT)l.intensity=0}
-    renderer.shadowMap.needsUpdate=true}
-  function step(dt,cw){t+=dt;PORTAL_MAT.uniforms.t.value=t;if(cw)setZone(inside(cw)?'lab':HOTEL.inside(cw)?'hotel':false);if(!zone)return;
+    else{scene.fog.color.copy(OUT.fc);scene.fog.near=OUT.fn;scene.fog.far=OUT.ff;hemi.intensity=OUT.hi;hemi.color.copy(OUT.hc);hemi.groundColor.copy(OUT.hg);sun.intensity=OUT.sun}
+    if(lab)labLights();else for(const l of LT)l.intensity=0}
+  function labLights(){LT[0].intensity=LT[0].userData.I*flick;LT[1].intensity=LT[1].userData.I;LT[2].intensity=LT[2].userData.I;LT[3].intensity=LT[3].userData.I*lt3}
+  function setZone(lab){if(lab===zone)return;zone=lab;   // inside: no sun, a softer cooler light, a little haze; outside: as it was
+    camera.far=lab==='hotel'?90:OUT.far;camera.updateProjectionMatrix();look(lab);renderer.shadowMap.needsUpdate=true}
+  function step(dt,cw){t+=dt;PORTAL_MAT.uniforms.t.value=t;if(cw)setZone(inside(cw)?'lab':HOTEL.inside(cw)?'hotel':false);   // (its lights keep going while you're out: the lab can be seen through its doors)
     if((ft-=dt)<=0){ft=Math.random()<0.18?0.03+Math.random()*0.08:0.2+Math.random()*1.4;flick=Math.random()<0.22?0.15+Math.random()*0.35:1}   // the cell's light stutters
-    LT[0].intensity=LT[0].userData.I*flick;if(CELL_LAMP)CELL_LAMP.color.setScalar(0.2+0.8*flick);LT[1].intensity=LT[1].userData.I;LT[2].intensity=LT[2].userData.I;LT[3].intensity=LT[3].userData.I*(0.85+0.15*Math.sin(t*7.3)*Math.sin(t*2.1));const bl=Math.pow(Math.max(0,Math.sin(t*3.2)),3);for(const a of AMBER)a.material.color.setRGB(0.55+0.45*bl,0.3+0.33*bl,0.08+0.1*bl)}
-  return {X0,X1,Z0,Z1,H,inside,step,portal,finish,box,solidBox,col,put,M,labSign,floor:FL,cell:{x0:CX0,x1:CX1,z0:CZ0,z1:CZ1,door:[DX0,DX1]},SHADE,BOX,CYL,setZone}})();
-const START_CP=checkpoints.find(c=>c.name==='Start');LAB.portal(-6,86.6,0,'DIFFICULTY CHART',()=>goTo(START_CP));LAB.portal(0,38.5+OUTZ,Math.PI,'BACK TO THE LAB',()=>goTo(LAB_CP),true);   // through the portal to the chart, and back
+    lt3=0.85+0.15*Math.sin(t*7.3)*Math.sin(t*2.1);if(CELL_LAMP)CELL_LAMP.color.setScalar(0.2+0.8*flick);if(zone)labLights();const bl=Math.pow(Math.max(0,Math.sin(t*3.2)),3);for(const a of AMBER)a.material.color.setRGB(0.55+0.45*bl,0.3+0.33*bl,0.08+0.1*bl)}
+  return {X0,X1,Z0,Z1,H,inside,step,portal,finish,box,solidBox,col,put,M,labSign,floor:FL,cell:{x0:CX0,x1:CX1,z0:CZ0,z1:CZ1,door:[DX0,DX1]},SHADE,BOX,CYL,setZone,look,zoneNow:()=>zone,farOf:z=>z==='hotel'?90:OUT.far}})();
+const START_CP=checkpoints.find(c=>c.name==='Start');LAB.portal(-6,86.6,0,'DIFFICULTY CHART',()=>goTo(START_CP));   // through the portal to the chart (the left room's doors go there too, and back)
+/* ---------- Doors between the parts of a server. Each room off the hallway has a pair of swing doors with big glass panels; the place one leads to has the same doors.
+   Through them you see that place live and exactly as it is: the other players, the monsters, the blood, its own sky, sun and haze, drawn for each of your eyes on its own.
+   Push them open from either side (with your hands, or just walk into them) and go straight through: you're there, still in the same server, in another part of it ---------- */
+const DOORS=(()=>{
+  const {W,T,D}=DOOR,Y=V(0,1,0),BOXG=new THREE.BoxGeometry(1,1,1),_a=V(),_b=V(),_c=V(),_d=V(),NOAP=[];
+  const CASE=new THREE.MeshLambertMaterial({color:0x2b3237}),BRASS=new THREE.MeshLambertMaterial({color:0xc9a24a});   // the dark frame round a doorway, and brass
+  // one end of a doorway. o: the middle of its threshold, on the plane the doors hang in; n: the way it faces (you go in from that side); r: its right
+  function end(x,z,yaw,zone,area,cp,part){const M=new THREE.Matrix4().makeRotationY(yaw).setPosition(x,0,z),n=V(Math.sin(yaw),0,Math.cos(yaw)),o=V(x,0,z);
+    return {o,yaw,n,r:V(Math.cos(yaw),0,-Math.sin(yaw)),M,Mi:M.clone().invert(),zone,area,cp,part,clip:new THREE.Plane().setFromNormalAndCoplanarPoint(n,o),eye:[],rts:[],
+      quad:[[-W/2,0],[W/2,0],[W/2,T],[-W/2,T]].map(([a,b])=>V(a,b,0).applyMatrix4(M))}}
+  const toW=(E,x,y,z,out=V())=>out.set(x,y,z).applyMatrix4(E.M);   // from an end's own frame (x to its right, y up, z out of its front) to the world
+  function link(a,b){const R=new THREE.Matrix4().makeRotationY(Math.PI);   // in through a's front, out of b's front, turned round so you keep going the same way; and back
+    a.X=b.M.clone().multiply(R).multiply(a.Mi);b.X=a.M.clone().multiply(R).multiply(b.Mi);a.dyaw=b.yaw+Math.PI-a.yaw;b.dyaw=-a.dyaw;a.to=b;b.to=a}
+
+  // ---------- the doorways: each side's half of the opening through the wall, a brass threshold, a dark frame round it on the wall, a sign over it
+  function frame(E,add){const cw=0.14,cd=0.045;add(DOOR.wm,-W/2-0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,W/2+0.01,T/2,D/2,0.02,T,D);add(DOOR.wm,0,T+0.01,D/2,W+0.04,0.02,D);add(BRASS,0,0.006,D/2,W,0.012,D);
+    add(CASE,-W/2-cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(CASE,W/2+cw/2,(T+cw)/2,D+cd/2,cw,T+cw,cd);add(CASE,0,T+cw/2,D+cd/2,W+2*cw,cw,cd)}
+  const inLab=E=>(m,x,y,z,sx,sy,sz)=>{const p=toW(E,x,y,z);LAB.put(LAB.BOX,m,p.x,p.y,p.z,0,E.yaw,0,sx,sy,sz)};   // indoors: merged in with the rest of the lab
+  const outside=E=>(m,x,y,z,sx,sy,sz)=>{const b=new THREE.Mesh(BOXG,m);b.scale.set(sx,sy,sz);toW(E,x,y,z,b.position);b.rotation.y=E.yaw;b.castShadow=b.receiveShadow=true;scene.add(b);return b};   // out in the sun: its own pieces, casting shadows
+  const solid=(E,x0,y0,z0,x1,y1,z1)=>{const p=toW(E,x0,y0,z0),q=toW(E,x1,y1,z1);addCol({min:V(Math.min(p.x,q.x),Math.min(p.y,q.y),Math.min(p.z,q.z)),max:V(Math.max(p.x,q.x),Math.max(p.y,q.y),Math.max(p.z,q.z))})};   // (doorways only ever face along the map's axes)
+  function sign(E,title,sub){const c=document.createElement('canvas');c.width=640;c.height=168;const g=c.getContext('2d'),tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(W+0.6,(W+0.6)*168/640),new THREE.MeshBasicMaterial({map:tx}));toW(E,0,T+0.56,D+0.052,m.position);m.rotation.y=E.yaw;scene.add(m);
+    const draw=s=>{g.fillStyle='#1d2a36';g.fillRect(0,0,640,168);g.fillStyle='#7ff5e6';g.fillRect(0,0,640,5);g.fillRect(0,163,640,5);pxText(g,title,320,62,50,'#7ff5e6','center',600);pxText(g,s,320,126,30,'#ffd60a','center',600);tx.needsUpdate=true};
+    draw(sub);return draw}
+
+  // ---------- the doors: two leaves on spring hinges that swing either way and settle shut. Each is drawn twice, cut at the doorway's plane: the part on this side
+  //            here, and the part that has swung through over there (pushed open from the lab, a door is seen swinging out into the chart; and the other way)
+  const tk=0.05,wl=W/2-0.03,K=7,C=2.4,MAXA=1.65,LEAVES=[],_lm=new THREE.Matrix4();
+  const LG=(()=>{const bx=(x0,y0,z0,x1,y1,z1)=>{const g=BOXG.clone();g.scale(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g};   // a leaf, out from its hinge along x
+    const y0=0.014,y1=T-0.012,gx0=0.17,gx1=wl-0.15,gy0=1.08,gy1=T-0.32,h=tk/2,paint=[],brass=[],steel=[];
+    paint.push(bx(0,y0,-h,gx0,y1,h),bx(gx1,y0,-h,wl,y1,h),bx(gx0,y0,-h,gx1,gy0,h),bx(gx0,gy1,-h,gx1,y1,h));   // stiles and rails round a tall glass panel
+    for(const s of [1,-1]){const z0=s>0?h:-h-0.01,z1=s>0?h+0.01:-h;   // and on both faces: a brass bead round the glass, a brass push plate, a steel kick plate
+      brass.push(bx(gx0-0.03,gy0-0.03,z0,gx1+0.03,gy0,z1),bx(gx0-0.03,gy1,z0,gx1+0.03,gy1+0.03,z1),bx(gx0-0.03,gy0,z0,gx0,gy1,z1),bx(gx1,gy0,z0,gx1+0.03,gy1,z1),bx(wl-0.44,0.78,s>0?h:-h-0.005,wl-0.08,1.0,s>0?h+0.005:-h));
+      steel.push(bx(0.04,0.03,s>0?h:-h-0.004,wl-0.04,0.3,s>0?h+0.004:-h))}
+    const m=a=>mergeGeometries(a,false);return {paint:m(paint),brass:m(brass),steel:m(steel),glass:bx(gx0,gy0,0.002,gx1,gy1,0.006)}})();
+  const LM=(c,clip,o={})=>{const m=new THREE.MeshLambertMaterial(Object.assign({color:c},o));if(clip){m.clippingPlanes=[clip];m.clipShadows=true}return m};
+  const mats=(clip,frost)=>({paint:LM(0x1f6f8b,clip),brass:LM(0xc9a24a,clip),steel:LM(0xa3aaae,clip),glass:frost?LM(0xc4d2d6,null):LM(0xd6eef3,clip,{transparent:true,opacity:0.13,depthWrite:false,side:THREE.DoubleSide})});
+  function leafMesh(mt){const g=new THREE.Group();g.matrixAutoUpdate=false;for(const k of ['paint','brass','steel','glass']){const m=new THREE.Mesh(LG[k],mt[k]);m.castShadow=k!=='glass';m.receiveShadow=true;if(mt[k].transparent)m.renderOrder=3;g.add(m)}scene.add(g);return g}
+  function place(L){_lm.makeRotationY(L.sx*L.phi+(L.sx>0?Math.PI:0)).setPosition(L.hx,0,0);L.gA.matrix.multiplyMatrices(L.E.M,_lm);L.gA.updateMatrixWorld(true);
+    if(L.gB){L.gB.matrix.multiplyMatrices(L.E.X,L.gA.matrix);L.gB.updateMatrixWorld(true)}}
+  function hang(E,locked){for(const sx of [-1,1]){const L={E,sx,hx:sx*(W/2-0.015),phi:0,w:0,locked};L.gA=leafMesh(mats(locked?null:E.clip,locked));if(!locked)L.gB=leafMesh(mats(E.to.clip,false));place(L);LEAVES.push(L)}}
+  const PAIRS=[],LIVE=[];   // the doorways that lead somewhere, and both ends of each
+  function pushers(){const out=[],add=(p,r,h)=>{for(const P of PAIRS){if(p.distanceTo(P.a.o)<3.2)out.push({a:P.a,p:p.clone(),r,h});else if(p.distanceTo(P.b.o)<3.2)out.push({a:P.a,p:p.clone().applyMatrix4(P.b.X),r,h})}};   // (on the far side: carried back through)
+    const hw=camera.getWorldPosition(_d);add(hw,0.12);add(S.lastBody,CFG.bodyRadius+0.03);if(S.mode==='vr')for(let i=0;i<2;i++)if(hands[i].active)add(handPos(i,hw),CFG.handRadius+0.012,hands[i]);   // you: head, body and hands
+    for(const o of others.values())if(o.init){add(o.h,0.12);add(_c.copy(o.h).addScaledVector(Y,-0.45),0.2);add(o.l,0.06);add(o.r,0.06)}   // and everyone else, so a door moves the same for all
+    return out}
+  function swing(dt){if(!LEAVES.length)return;const P=pushers();
+    for(const L of LEAVES){if(L.locked)continue;const prev=L.phi;L.w+=-K*L.phi*dt;L.w*=Math.exp(-C*dt);L.phi+=L.w*dt;let hit=null;   // a spring pulls it shut: it swings past a little, then settles
+      for(const p of P){if(p.a!==L.E)continue;const q=_c.copy(p.p).applyMatrix4(L.E.Mi);if(q.y<-p.r||q.y>T+p.r)continue;
+        const dx=q.x-L.hx,rho=Math.hypot(dx,q.z),cl=tk/2+p.r;if(rho>wl+p.r||rho<cl+0.03)continue;
+        const ph=Math.atan2(q.z,-L.sx*dx),del=Math.asin(Math.min(1,cl/rho));if(Math.abs(ph-L.phi)>=del)continue;   // where it is round the hinge, and how far round the leaf must keep from it
+        L.phi=ph>=prev?ph-del:ph+del;hit=p}   // pushed: it swings away from whatever's pushing
+      if(hit){L.w=Math.max(-8,Math.min(8,1.3*(L.phi-prev)/dt));if(hit.h&&Math.abs(L.phi-prev)>0.003)buzz(hit.h,0.12,8)}
+      if(Math.abs(L.phi)>MAXA){L.phi=Math.sign(L.phi)*MAXA;L.w*=-0.25}   // as far as it goes, back against the wall
+      place(L)}}
+  const open=()=>{let m=0;for(const L of LEAVES)if(!L.locked)m=Math.max(m,Math.abs(L.phi));return Math.min(1,m/1.1)};
+
+  // ---------- the view through. For each of your eyes, the far side drawn from where that eye would be if the two doorways were one; only the part of the picture
+  //            the doorway covers, at the eye's own sharpness; with nothing between that eye and the far doorway (its plane is the picture's near edge)
+  const SURF=[],VC=new THREE.PerspectiveCamera(),_dbs=new THREE.Vector2(),_vp=new THREE.Vector4(),_pm=new THREE.Matrix4(),_pl=new THREE.Plane(),_c4=new THREE.Vector4(),_q4=new THREE.Vector4(),R1=[0,0,0,0],R2=[0,0,0,0],_mp=V(),_mq=new THREE.Quaternion(),_yq=new THREE.Quaternion(),_skp=V();
+  VC.matrixAutoUpdate=false;VC.matrixWorldAutoUpdate=false;let frameN=0,drawn=0;
+  const VS='#include <common>\n#include <fog_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <fog_vertex>\n}';
+  const FS='uniform sampler2D tV;uniform vec2 uO,uK;uniform float uOn;uniform vec3 uDim;\n#include <common>\n#include <fog_pars_fragment>\nvoid main(){vec3 c=uOn>0.5?texture2D(tV,(gl_FragCoord.xy-uO)*uK).rgb:uDim;gl_FragColor=vec4(c,1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n#include <fog_fragment>\n}';
+  function surface(E){const m=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{tV:{value:null},uO:{value:new THREE.Vector2()},uK:{value:new THREE.Vector2()},uOn:{value:0},uDim:{value:new THREE.Color(0x6d777c)}}]),vertexShader:VS,fragmentShader:FS,side:THREE.BackSide,fog:true});
+    const s=new THREE.Mesh(new THREE.BoxGeometry(W-0.006,T-0.006,0.2),m);toW(E,0,T/2,-0.1,s.position);s.rotation.y=E.yaw;s.userData.noPx=true;   // a shallow box just behind the doorway's plane: you see its inside, and that shows the far side (so it never goes thin as you step through)
+    s.onBeforeRender=(rd,sc,cam)=>{const u=m.uniforms,e=E.eye.find(e=>e.cam===cam&&e.f===frameN);if(e){u.tV.value=e.rt.texture;u.uO.value.copy(e.off);u.uK.value.copy(e.k);u.uOn.value=1}else u.uOn.value=0;m.uniformsNeedUpdate=true};
+    scene.add(s);SURF.push(s);E.surf=s}
+  function rectOf(cam,quad,out){let x0=2,y0=2,x1=-2,y1=-2,n=0;const Z=-0.01,pts=quad.map(p=>p.clone().applyMatrix4(cam.matrixWorldInverse));   // where a quad lands on this eye's screen (-1..1), after cutting off any part of it behind the eye
+    const P=p=>{_c4.set(p.x,p.y,p.z,1).applyMatrix4(cam.projectionMatrix);const x=_c4.x/_c4.w,y=_c4.y/_c4.w;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);n++};
+    for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];if(a.z<Z)P(a);if((a.z<Z)!==(b.z<Z))P(a.clone().lerp(b,(Z-a.z)/(b.z-a.z)))}
+    if(!n)return null;out[0]=Math.max(-1,x0);out[1]=Math.max(-1,y0);out[2]=Math.min(1,x1);out[3]=Math.min(1,y1);return out[0]<out[2]&&out[1]<out[3]?out:null}
+  function rtFor(E,i,w,h){const cap=S.mode==='vr'?4096:2048,W2=Math.min(w,cap),H2=Math.min(h,cap);let rt=E.rts[i];   // a picture for each eye, the size of that eye's view
+    if(!rt)rt=E.rts[i]=new THREE.WebGLRenderTarget(W2,H2,{samples:4,type:THREE.HalfFloatType,stencilBuffer:true});else if(rt.width!==W2||rt.height!==H2)rt.setSize(W2,H2);return rt}
+  function render(){frameN++;drawn=0;if(!LIVE.length)return;const xr=renderer.xr.isPresenting;if(xr)renderer.xr.updateCamera(camera);
+    const eyes=xr?renderer.xr.getCamera().cameras:[camera],ep=camera.getWorldPosition(_a);
+    for(const E of LIVE){const seen=E.seen(ep);if(!seen||ep.distanceTo(E.o)>scene.fog.far+10)continue;   // it can't be seen from here (or it's so far off it's lost in the haze)
+      for(let i=0;i<eyes.length;i++){const cam=eyes[i],vp=xr?cam.viewport:_vp.set(0,0,...renderer.getDrawingBufferSize(_dbs).toArray()),s=E.n.dot(_b.setFromMatrixPosition(cam.matrixWorld).sub(E.o));
+        if(s<-0.19)continue;const r=R1;   // behind it: its back is solid
+        if(s<=0.002){r[0]=r[1]=-1;r[2]=r[3]=1}   // this eye is already in the doorway: all it sees that way is the far side
+        else{if(!rectOf(cam,E.quad,r))continue;let ok=true;for(const ap of seen){if(!rectOf(cam,ap,R2)){ok=false;break}r[0]=Math.max(r[0],R2[0]);r[1]=Math.max(r[1],R2[1]);r[2]=Math.min(r[2],R2[2]);r[3]=Math.min(r[3],R2[3])}
+          if(!ok||r[0]>=r[2]||r[1]>=r[3])continue}   // seen only through another opening (down the hallway, or from the lab through its exit): no more than shows through that
+        const px0=Math.floor((r[0]+1)/2*vp.z),py0=Math.floor((r[1]+1)/2*vp.w),px1=Math.ceil((r[2]+1)/2*vp.z),py1=Math.ceil((r[3]+1)/2*vp.w),rw=px1-px0,rh=py1-py0;if(rw<2||rh<2)continue;
+        const rt=rtFor(E,i,vp.z,vp.w),tw=Math.min(rw,rt.width),th=Math.min(rh,rt.height);
+        VC.matrixWorld.multiplyMatrices(E.X,cam.matrixWorld);VC.matrixWorldInverse.copy(VC.matrixWorld).invert();VC.layers.mask=cam.layers.mask;   // your eye, carried through the doorway
+        const P=VC.projectionMatrix.copy(cam.projectionMatrix),pe=P.elements,nx0=px0/vp.z*2-1,nx1=px1/vp.z*2-1,ny0=py0/vp.w*2-1,ny1=py1/vp.w*2-1;
+        P.premultiply(_pm.set(2/(nx1-nx0),0,0,-(nx0+nx1)/(nx1-nx0),0,2/(ny1-ny0),0,-(ny0+ny1)/(ny1-ny0),0,0,1,0,0,0,0,1));   // just the doorway's part of the view
+        const n0=camera.near,f0=LAB.farOf(E.to.zone);pe[10]=-(f0+n0)/(f0-n0);pe[14]=-2*f0*n0/(f0-n0);   // as far as you'd see standing there
+        if(s>0.002){_pl.copy(E.to.clip).applyMatrix4(VC.matrixWorldInverse);_c4.set(_pl.normal.x,_pl.normal.y,_pl.normal.z,_pl.constant);   // the near plane is the far doorway itself (oblique clipping): nothing behind it gets in the way
+          _q4.set((Math.sign(_c4.x)+pe[8])/pe[0],(Math.sign(_c4.y)+pe[9])/pe[5],-1,(1+pe[10])/pe[14]);_c4.multiplyScalar(2/_c4.dot(_q4));pe[2]=_c4.x;pe[6]=_c4.y;pe[10]=_c4.z+1;pe[14]=_c4.w}
+        VC.projectionMatrixInverse.copy(P).invert();draw(E,rt,tw,th,ep);
+        const e=E.eye[i]||(E.eye[i]={off:new THREE.Vector2(),k:new THREE.Vector2()});e.cam=cam;e.rt=rt;e.f=frameN;e.off.set(vp.x+px0,vp.y+py0);e.k.set(tw/rw/rt.width,th/rh/rt.height)}}}
+  function draw(E,rt,tw,th,ep){const B=E.to,zn=LAB.zoneNow(),rt0=renderer.getRenderTarget(),xr0=renderer.xr.enabled,cg=CLOUDS.group,mine=me.root.visible&&ep.distanceTo(E.o)<3.5;
+    for(const s of SURF)s.visible=false;LAB.look(B.zone);rimLights();   // that place's own light and haze, for a moment
+    _skp.copy(sky.position);sky.position.setFromMatrixPosition(VC.matrixWorld);sky.updateMatrixWorld(true);cg.matrixAutoUpdate=false;cg.matrix.copy(E.X);cg.updateMatrixWorld(true);   // its sky round that eye, and your clouds carried through
+    if(mine){_mp.copy(me.root.position);_mq.copy(me.root.quaternion);me.root.position.applyMatrix4(E.X);me.root.quaternion.premultiply(_yq.setFromAxisAngle(Y,E.dyaw));me.root.updateMatrixWorld(true)}   // any of you that's reached through shows over there
+    if(drawn++)scene.matrixWorldAutoUpdate=false;renderer.xr.enabled=false;rt.viewport.set(0,0,tw,th);rt.scissor.set(0,0,tw,th);rt.scissorTest=true;renderer.setRenderTarget(rt);
+    try{renderer.render(scene,VC)}finally{renderer.setRenderTarget(rt0);renderer.xr.enabled=xr0;scene.matrixWorldAutoUpdate=true;
+      if(mine){me.root.position.copy(_mp);me.root.quaternion.copy(_mq);me.root.updateMatrixWorld(true)}cg.matrix.identity();cg.updateMatrixWorld(true);sky.position.copy(_skp);sky.updateMatrixWorld(true);
+      LAB.look(zn);rimLights();for(const s of SURF)s.visible=true}}
+
+  // ---------- going through: your head passes a doorway's plane, inside the doorway, and you're on the far side, moving and facing just as you were
+  let prevH=null;
+  function cross(){const h=camera.getWorldPosition(_a);
+    if(prevH&&prevH.distanceTo(h)<1.2)for(const E of LIVE){const s0=E.n.dot(_b.copy(prevH).sub(E.o)),s1=E.n.dot(_b.copy(h).sub(E.o));if(!(s0>0&&s1<=0))continue;
+      const p=_c.copy(prevH).lerp(h,s0/(s0-s1)),lx=E.r.dot(_b.copy(p).sub(E.o)),ly=p.y-E.o.y;if(Math.abs(lx)<W/2&&ly>0&&ly<T){go(E);camera.getWorldPosition(h);break}}
+    (prevH||(prevH=V())).copy(h)}
+  function go(E){const X=E.X,th=E.dyaw,rot=v=>{if(v&&v.isVector3)v.applyAxisAngle(Y,th)};
+    rig.position.applyMatrix4(X);if(S.mode==='vr')rig.rotation.y+=th;else{S.yaw+=th;camera.rotation.set(S.pitch,S.yaw,0)}rig.updateMatrixWorld(true);
+    S.lastBody.applyMatrix4(X);S.lastRig.applyMatrix4(X);rot(S.vel);rot(S.launch);rot(S.headOff);for(const e of S.hist)rot(e[0]);S.groundBox=null;S.stickT=0;S.wallHitN=null;S.platV=null;
+    for(const h of hands){if(h.last&&h.last.isVector3)h.last.applyMatrix4(X);rot(h.off);rot(h.prevOff);rot(h.n);h.box=null;h.reset=true}
+    CLOUDS.shift(X);if(RUN.on&&E.to.part!=='chart')stopRun();S.cp=E.to.cp;if(VIEW.walk)VIEW.walk=[rig.position.clone(),S.lastBody.clone()]}   // (a run in the chart ends if you leave it)
+
+  // ---------- who's where: everyone in the server, by the part of it they're in (you too), shown over each doorway and on the lab computer
+  const NAMES={lab:'THE LAB',chart:'DIFFICULTY CHART',hotel:'THE HOTEL'},partOf=p=>LAB.inside(p)?'lab':HOTEL.inside(p)?'hotel':'chart',SIGNS=[],many=n=>n===0?'NOBODY THERE':n===1?'1 PLAYER THERE':n+' PLAYERS THERE';
+  let cnt={lab:0,chart:0,hotel:0},cntT=0,cntK='';
+  function count(){const c={lab:0,chart:0,hotel:0};c[partOf(S.lastBody)]++;for(const o of others.values())if(o.t)c[partOf(_c.set(o.t.h[0],o.t.h[1],o.t.h[2]))]++;return c}
+  function step(dt){swing(dt);if((cntT-=dt)>0)return;cntT=0.5;cnt=count();const k=cnt.lab+'/'+cnt.chart+'/'+cnt.hotel;if(k!==cntK){cntK=k;for(const f of SIGNS)f();PCS.count=-1}}
+  const where=()=>'LAB '+cnt.lab+'    CHART '+cnt.chart+(cnt.hotel?'    HOTEL '+cnt.hotel:'');
+  function sunArea(p){if(!LAB.zoneNow())return null;for(const E of LIVE)if(E.zone&&!E.to.zone&&E.seen(p))return E.to.area;return null}   // indoors, by a door onto somewhere sunny: the sun's shadows are worked out over there
+  let via=false;
+  function near(p,from,out){out.copy(p);via=false;let best=from.distanceTo(p);for(const E of LIVE){const d=from.distanceTo(E.o)+E.to.o.distanceTo(p);if(d<best){best=d;out.copy(p).applyMatrix4(E.to.X);via=true}}return out}   // someone heard (or seen) through a doorway: where they look to be from here
+  function dist(a,b){let d=a.distanceTo(b);for(const E of LIVE)d=Math.min(d,a.distanceTo(E.o)+E.to.o.distanceTo(b));return d}   // how far apart two places are, going through a doorway if that's shorter
+
+  // ---------- the doors there are: the left room's leads to the difficulty chart's lobby (and back); the right room's is locked for now
+  const A=end(DOOR.X[0],DOOR.Z+D,Math.PI,'lab',LAB_AREA,LAB_CP,'lab'),B=end(0,38.5+OUTZ,Math.PI,false,LOBBY,START_CP,'chart'),E2=end(DOOR.X[1],DOOR.Z+D,Math.PI,'lab',LAB_AREA,LAB_CP,'lab');
+  link(A,B);PAIRS.push({a:A,b:B});LIVE.push(A,B);
+  const EXIT=[V(-5.2,0,LAB.Z1),V(-2.8,0,LAB.Z1),V(-2.8,2.6,LAB.Z1),V(-5.2,2.6,LAB.Z1)],HALL=[V(-5.6,0,126),V(-2.4,0,126),V(-2.4,LAB.H,126),V(-5.6,LAB.H,126)];
+  A.seen=p=>!LAB.inside(p)?null:p.z>=126?(p.x<-3.9||p.z<127.2?NOAP:null):p.z>=LAB.Z1+0.2?[HALL]:[EXIT,HALL];   // from its room, down the hallway, or from the lab through its exit and the hallway
+  B.seen=p=>LAB.inside(p)||HOTEL.inside(p)?null:NOAP;
+  frame(A,inLab(A));frame(E2,inLab(E2));frame(B,outside(B));
+  {const o=outside(B),bw=0.95,bh=T+1.2,z0=-0.25,M=LAB.M.col;   // the lobby's end: a piece of the lab's own wall standing in the grass, closed at the back
+    o(M,-W/2-0.02-(bw-0.02)/2,bh/2,(D+z0)/2,bw-0.02,bh,D-z0);o(M,W/2+0.02+(bw-0.02)/2,bh/2,(D+z0)/2,bw-0.02,bh,D-z0);o(M,0,(T+0.02+bh)/2,(D+z0)/2,W+0.04,bh-T-0.02,D-z0);o(M,0,T/2,z0+0.02,W,T,0.04);o(CASE,0,bh+0.05,(D+z0)/2,W+2*bw+0.1,0.1,D-z0+0.1);
+    solid(B,-W/2-bw,0,z0,-W/2,bh,D);solid(B,W/2,0,z0,W/2+bw,bh,D);solid(B,-W/2,T,z0,W/2,bh,D);solid(B,-W/2,0,z0,W/2,T,z0+0.04)}
+  addCol({min:V(A.o.x-W/2,-1,DOOR.Z+0.4),max:V(A.o.x+W/2,0,DOOR.Z+1.7)});addCol({min:V(A.o.x-W/2-0.3,0,DOOR.Z+1.5),max:V(A.o.x+W/2+0.3,T+0.6,DOOR.Z+1.7)});   // behind the left room's doorway, where nobody ever gets to: ground, and a stop
+  hang(A,false);hang(E2,true);surface(A);surface(B);
+  LAB.put(LAB.BOX,LAB.M.dark,E2.o.x,T/2,DOOR.Z+0.35,0,0,0,W,T,0.02);LAB.col(E2.o.x-W/2,0,DOOR.Z+0.13,E2.o.x+W/2,T,DOOR.Z+0.27);   // the right room's door: shut and locked
+  const sA=sign(A,NAMES.chart,many(0)),sB=sign(B,NAMES.lab,many(0));sign(E2,'COMING SOON','LOCKED FOR NOW');SIGNS.push(()=>sA(many(cnt.chart)),()=>sB(many(cnt.lab)));
+  return {step,cross,render,near,dist,via:()=>via,open,partOf,count:()=>cnt,where,sunArea,NAMES,A,B,E2,LEAVES,PAIRS}})();
 
 await window.__LY?.(0.62);   // (in VR on the loading screen: let it draw a frame)
 /* ---------- The hotel: an old, grand hotel, through the HOTEL portal in the lab. Laid out at 60.5 x 28 and built at 0.7 of that (about 42 x 20 m), on two floors.
@@ -3771,10 +3960,10 @@ renderer.setAnimationLoop((t,frame)=>{
     stepDesktop(dt);VIEW.walk=[rig.position.clone(),S.lastBody.clone()]}
   const playing=S.mode==='vr'||(!spect&&VIEW.mode!=='ghost');
   if(playing){checkZones();checkPads();checkResets();stepRun()}if(playing&&S.lastBody.y<-15)S.needInit=true;drawHud();stepMonster(dt);SKEL.step(dt);VFX.step(dt);stepMic(dt);MIRROR.step(dt);HOTEL.step(dt);CLOUDS.step(dt);if(LBC)LBC.step(dt);
-  rig.updateMatrixWorld(true);drawHands();pcFrame();
+  if(playing)DOORS.cross();DOORS.step(dt);rig.updateMatrixWorld(true);drawHands();pcFrame();
   const cw=camera.getWorldPosition(_cp);sky.position.copy(cw);pickArea(cw);hullsNearEyes(cw);LAB.step(dt,cw);OUT_T.value+=dt;rimLights();
   updateOthers(dt);voiceStep(dt);SWIRL.uniforms.t.value=t/1000;DEATH_MAT.color.setScalar(0.8+0.2*Math.sin(t/300));veilStep(dt);if(spect)spectate();if((sendT+=dt)>0.05&&net.send){sendT=0;net.send(myPose())}
-  renderer.render(scene,camera);
+  DOORS.render();renderer.render(scene,camera);
 });
 {const B=document.querySelector('meta[name=grulla-build]')?.content;   // a newer copy on the site: out of VR it reloads at once; in VR it tells you, and updates when you leave
   const check=async()=>{if(!B||location.hostname!=='grullavr.github.io'||window.__newBuild)return;try{const r=await fetch(location.pathname+'?build='+Date.now(),{cache:'no-store',headers:{Range:'bytes=0-1023'}}),t=(await r.text()).slice(0,4000),m=t.match(/name="grulla-build" content="([^"]+)"/);
